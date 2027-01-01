@@ -57,6 +57,31 @@ export const auth = betterAuth({
       bio: { type: "string", required: false, input: true },
       interests: { type: "string", required: false, input: true },
       onboarded: { type: "boolean", required: false, defaultValue: false, input: true },
+      memberType: { type: "string", required: false, input: true },
+      // Set only by the platform (admin verification, suspension, referral code): members can't change them.
+      verified: { type: "boolean", required: false, defaultValue: false, input: false },
+      suspended: { type: "boolean", required: false, defaultValue: false, input: false },
+      referralCode: { type: "string", required: false, input: false },
+      referredBy: { type: "string", required: false, input: true },
+      notifyEmail: { type: "boolean", required: false, defaultValue: true, input: true },
+      notifyWhatsapp: { type: "boolean", required: false, defaultValue: false, input: true },
+    },
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        // Every member gets a referral code; a referral code typed at sign-up is kept only if it is real.
+        before: async (user) => {
+          const code = `HC${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+          const ref = typeof (user as { referredBy?: unknown }).referredBy === "string" ? String((user as { referredBy?: string }).referredBy).trim().toUpperCase().slice(0, 20) : "";
+          let referredBy: string | null = null;
+          if (ref) {
+            const r = await pool.query<{ id: string }>(`SELECT id FROM "user" WHERE "referralCode"=$1`, [ref]).catch(() => ({ rows: [] as { id: string }[] }));
+            referredBy = r.rows[0]?.id ?? null;
+          }
+          return { data: { ...user, referralCode: code, referredBy, verified: false, suspended: false } };
+        },
+      },
     },
   },
   // dash() connects the Better Auth dashboard; it only activates when BETTER_AUTH_API_KEY is set.

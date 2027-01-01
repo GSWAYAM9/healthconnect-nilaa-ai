@@ -258,6 +258,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-900/55">
             <Link href="/terms" className="hover:text-ink-900">Terms</Link>
             <Link href="/privacy" className="hover:text-ink-900">Privacy</Link>
+            <Link href="/refunds" className="hover:text-ink-900">Refunds</Link>
+            <Link href="/contact" className="hover:text-ink-900">Contact</Link>
             <span>© {new Date().getFullYear()} HealthConnect · A Nilaa AI initiative</span>
           </div>
         </div>

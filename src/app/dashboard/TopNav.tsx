@@ -65,10 +65,9 @@ export function TopNav({ user, isAdmin = false, unread = 0 }: { user: U; isAdmin
   );
 
   const searchForm = (
-    <form action="/dashboard/network" className="relative w-full" role="search">
-      <input type="hidden" name="tab" value="people" />
+    <form action="/dashboard/search" className="relative w-full" role="search">
       <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-900/45" />
-      <input name="q" placeholder="Search people, hospitals, cities…" aria-label="Search members"
+      <input name="q" placeholder="Search people, jobs, courses, events…" aria-label="Search HealthConnect"
         className="h-10 w-full rounded-full bg-paper-2 pl-10 pr-4 text-sm outline-none ring-gold-500/50 placeholder:text-ink-900/45 focus:bg-white focus:ring-2" />
     </form>
   );

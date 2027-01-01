@@ -67,3 +67,21 @@ export async function deleteEducation(fd: FormData) {
   await query(`DELETE FROM profile_education WHERE id=$1 AND user_id=$2`, [Number(fd.get("id")) || 0, u.id]);
   done("Education removed");
 }
+
+/** Email / WhatsApp notification preferences. */
+export async function saveNotificationPrefs(fd: FormData) {
+  const u = await requireUser();
+  await query(`UPDATE "user" SET "notifyEmail"=$2, "notifyWhatsapp"=$3 WHERE id=$1`, [u.id, fd.get("email") === "on", fd.get("whatsapp") === "on"]);
+  done("Notification settings saved");
+}
+
+/** Members who signed up with Google can add a referral code within 30 days of joining. */
+export async function applyReferral(fd: FormData) {
+  const u = await requireUser();
+  const code = String(fd.get("code") ?? "").trim().toUpperCase().slice(0, 20);
+  const ref = await query<{ id: string }>(`SELECT id FROM "user" WHERE "referralCode"=$1 AND id<>$2`, [code, u.id]);
+  if (!ref.length) redirect(`/dashboard/profile?error=${encodeURIComponent("That referral code isn't valid.")}`);
+  const r = await query(`UPDATE "user" SET "referredBy"=$2 WHERE id=$1 AND "referredBy" IS NULL AND "createdAt" > now() - interval '30 days' RETURNING 1`, [u.id, ref[0].id]);
+  if (!r.length) redirect(`/dashboard/profile?error=${encodeURIComponent("A referral code can only be added once, within 30 days of joining.")}`);
+  done("Referral code added");
+}

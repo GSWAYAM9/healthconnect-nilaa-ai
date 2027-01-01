@@ -1,12 +1,14 @@
 import "server-only";
 import { query } from "./db";
 
-export type Media = { type: "image" | "video" | "youtube"; url: string; w?: number; h?: number };
+export type Media = { type: "image" | "video" | "youtube" | "document"; url: string; w?: number; h?: number; name?: string; size?: number };
+export type SharedPost = { id: number; user_id: string; name: string; image: string | null; designation: string | null; organization: string | null; kind: string; title: string | null; content: string; media: Media[]; created_at: string } | null;
 export type FeedPost = {
   id: number; user_id: string; kind: "post" | "article"; title: string | null; content: string; tag: string | null;
   media: Media[]; moderation: string; mod_reason?: string | null; created_at: string;
   name: string; image: string | null; designation: string | null; organization: string | null; role: string | null;
   likes: number; liked: boolean; comments: number; following: boolean;
+  verified: boolean; shared: SharedPost; shares: number;
 };
 
 export const FEED_PAGE = 10;
@@ -21,7 +23,7 @@ export function youtubeId(text: string): string | null {
 /** Feed page, newest first. "network" = me + people I follow. Cursor is "<iso time>_<id>" of the last post shown. */
 export async function feedPage(me: string, opts: { tab: "foryou" | "network" | "user"; cursor?: string | null; userId?: string }) {
   const params: unknown[] = [me];
-  const where = [`(p.moderation='ok' OR p.user_id=$1)`];
+  const where = [`(p.moderation='ok' OR p.user_id=$1)`, `p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=$1 UNION SELECT blocker_id FROM blocks WHERE blocked_id=$1)`, `NOT u.suspended`];
   if (opts.tab === "network") where.push(`(p.user_id=$1 OR p.user_id IN (SELECT following_id FROM follows WHERE follower_id=$1))`);
   if (opts.tab === "user" && opts.userId) { params.push(opts.userId); where.push(`p.user_id=$${params.length}`); }
   const c = opts.cursor?.match(/^(.+)_(\d+)$/);
@@ -35,7 +37,12 @@ export async function feedPage(me: string, opts: { tab: "foryou" | "network" | "
             (SELECT count(*) FROM post_likes l WHERE l.post_id=p.id)::int AS likes,
             EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id=p.id AND l.user_id=$1) AS liked,
             (SELECT count(*) FROM post_comments k WHERE k.post_id=p.id AND (k.moderation='ok' OR k.user_id=$1))::int AS comments,
-            EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.following_id=p.user_id) AS following
+            EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.following_id=p.user_id) AS following,
+            u.verified,
+            (SELECT count(*) FROM posts r WHERE r.shared_post_id=p.id)::int AS shares,
+            (SELECT json_build_object('id', o.id, 'user_id', o.user_id, 'name', ou.name, 'image', ou.image, 'designation', ou.designation, 'organization', ou.organization,
+                                      'kind', o.kind, 'title', o.title, 'content', o.content, 'media', o.media, 'created_at', o.created_at)
+               FROM posts o JOIN "user" ou ON ou.id=o.user_id WHERE o.id=p.shared_post_id AND o.moderation='ok') AS shared
      FROM posts p JOIN "user" u ON u.id=p.user_id
      WHERE ${where.join(" AND ")}
      ORDER BY p.created_at DESC, p.id DESC LIMIT ${FEED_PAGE + 1}`, params);

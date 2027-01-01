@@ -36,6 +36,16 @@ export default function TermsPage() {
         Check details such as prices, dates, eligibility, licences and product approvals directly with the provider before committing. HealthConnect does not verify medical registrations or device approvals.
       </p>
 
+      <h2>Payments, commissions and refunds</h2>
+      <p>
+        Paid features, plans, tickets, course fees and consultations are charged in Indian rupees through Razorpay, with GST where applicable.
+        For courses, events and consultations sold by other members, HealthConnect collects the payment, keeps the commission shown when the
+        listing is created and settles the rest to the provider. Refunds follow our <a href="/refunds">Refund &amp; Cancellation Policy</a>.
+      </p>
+
+      <h2>Verification</h2>
+      <p>The verified tick means HealthConnect reviewed the registration or licence details a member submitted. It is not an endorsement, and you should still check credentials before hiring or buying.</p>
+
       <h2>AI features</h2>
       <p>
         The platform&apos;s AI features (matching, writing help and live web search for jobs, tenders and news) work automatically

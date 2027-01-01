@@ -6,7 +6,7 @@ import { cmeFor, jobsMatchingMember, marketingTargets, suggestConnections, vendo
 import { Avatar, fmtDate, fmtDateTime, fmtDay, fmtMon } from "@/components/ui";
 import { roleKind } from "@/lib/nav";
 import { SubmitButton } from "@/components/SubmitButton";
-import { toggleFollow } from "./actions";
+import { requestConnection } from "./network-actions";
 import { HomeProfileCard } from "@/components/profile/HomeProfileCard";
 import { Suspense } from "react";
 import { Feed } from "@/components/feed/Feed";
@@ -15,6 +15,7 @@ import { feedPage } from "@/lib/posts";
 import { latestNews, refreshIfDue } from "@/lib/health-news";
 import type { News } from "@/components/feed/NewsCard";
 import { after } from "next/server";
+import { adsFor } from "@/lib/ads";
 
 export const maxDuration = 60;
 
@@ -36,7 +37,7 @@ const Muted = ({ children }: { children: React.ReactNode }) => <p className="tex
 export default async function Home() {
   const u = await requireUser();
   const kind = roleKind(u.role);
-  const [feed, news] = await Promise.all([feedPage(u.id, { tab: "foryou" }), latestNews(16).catch(() => [])]);
+  const [feed, news, sponsored, banners] = await Promise.all([feedPage(u.id, { tab: "foryou" }), latestNews(16).catch(() => []), adsFor(u, "sponsored", 3), adsFor(u, "banner", 1)]);
   await refreshIfDue((task) => after(task));
   const me = { id: u.id, name: u.name, image: u.image ?? null };
 
@@ -44,12 +45,19 @@ export default async function Home() {
     <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_19rem]">
       <aside className="space-y-4 lg:sticky lg:top-24">
         <HomeProfileCard u={u} />
-        {(kind === "doctor" || kind === "professional") && <div className="hidden lg:block"><JobsMatchCard u={u} /></div>}
+        {(kind === "doctor" || kind === "professional" || kind === "student") && <div className="hidden lg:block"><JobsMatchCard u={u} /></div>}
       </aside>
       <main className="min-w-0 lg:row-span-2 xl:row-span-1">
-        <Suspense><Feed me={me} initial={feed.posts as Post[]} initialNext={feed.next} initialNews={JSON.parse(JSON.stringify(news.slice(0, 15))) as News[]} initialNewsNext={news.length > 15 ? 15 : null} /></Suspense>
+        <Suspense><Feed me={me} initial={feed.posts as Post[]} initialNext={feed.next} initialNews={JSON.parse(JSON.stringify(news.slice(0, 15))) as News[]} initialNewsNext={news.length > 15 ? 15 : null} ads={sponsored} /></Suspense>
       </main>
       <aside className="hidden space-y-4 lg:block xl:sticky xl:top-24">
+        {banners.map((b) => (
+          <a key={b.id} href={b.link ? `/api/ads/click?id=${b.id}` : undefined} target="_blank" rel="noopener noreferrer sponsored" className="card block p-4 hover:ring-ink-900/20">
+            <p className="text-[0.65rem] font-semibold uppercase tracking-wide text-ink-900/45">Sponsored · {b.advertiser}</p>
+            <p className="mt-1 font-semibold">{b.title}</p>
+            <p className="mt-1 line-clamp-3 text-sm text-ink-900/70">{b.body}</p>
+          </a>
+        ))}
         {kind === "vendor" ? <VendorHome u={u} /> : <MemberHome u={u} kind={kind} />}
         <p className="px-2 text-[0.7rem] leading-relaxed text-ink-900/40">HealthConnect · A Nilaa AI initiative</p>
       </aside>
@@ -77,8 +85,8 @@ async function JobsMatchCard({ u }: { u: U }) {
   );
 }
 
-async function MemberHome({ u, kind }: { u: U; kind: "doctor" | "hospital" | "professional" }) {
-  const hiring = kind === "hospital";
+async function MemberHome({ u, kind }: { u: U; kind: Exclude<ReturnType<typeof roleKind>, "vendor"> }) {
+  const hiring = kind === "hospital" || kind === "services";
   const [people, cme, apps, posted] = await Promise.all([
     suggestConnections(u, 4),
     cmeFor(u),
@@ -103,7 +111,7 @@ async function MemberHome({ u, kind }: { u: U; kind: "doctor" | "hospital" | "pr
                     <Link href={`/dashboard/people/${p.id}`} className="block truncate text-sm font-semibold hover:underline">{p.name}</Link>
                     <p className="truncate text-xs text-ink-900/55">{p.reasons[0] ?? p.designation}</p>
                   </div>
-                  <form action={toggleFollow}><input type="hidden" name="userId" value={p.id} /><SubmitButton className="btn-ghost btn-sm">Connect</SubmitButton></form>
+                  <form action={requestConnection}><input type="hidden" name="userId" value={p.id} /><SubmitButton className="btn-ghost btn-sm">Connect</SubmitButton></form>
                 </li>
               ))}
             </ul>
@@ -212,7 +220,7 @@ async function VendorHome({ u }: { u: U }) {
                 <li key={p.id} className="flex items-center gap-3">
                   <Avatar name={p.name ?? "?"} image={(p as { image?: string | null }).image} size={38} />
                   <div className="min-w-0 flex-1"><Link href={`/dashboard/people/${p.id}`} className="block truncate text-sm font-semibold hover:underline">{p.name}</Link><p className="truncate text-xs text-ink-900/55">{p.reasons[0] ?? p.organization}</p></div>
-                  <form action={toggleFollow}><input type="hidden" name="userId" value={p.id} /><SubmitButton className="btn-ghost btn-sm">Connect</SubmitButton></form>
+                  <form action={requestConnection}><input type="hidden" name="userId" value={p.id} /><SubmitButton className="btn-ghost btn-sm">Connect</SubmitButton></form>
                 </li>
               ))}
             </ul>

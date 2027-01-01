@@ -1,10 +1,14 @@
-import { Briefcase, Home, MapPin } from "lucide-react";
+import { Briefcase, Flame, Home, MapPin, Plane, Star } from "lucide-react";
 import { query } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { Empty, FilterBar, PageHeader, Tabs, fmtDate } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
-import { applyJob, setApplicationStatus } from "../actions";
+import { applyJob, setApplicationStatus, toggleJobStatus } from "../actions";
+import { PayButton } from "@/components/pay/PayButton";
+import { getSettings, rupees } from "@/lib/settings";
+import { ReportMenu } from "@/components/network/ReportMenu";
+import { SPECIALTIES } from "@/lib/modules";
 import { candidatesForJob } from "@/lib/matching";
 import { Avatar } from "@/components/ui";
 import { WorldwideJobs } from "./WorldwideJobs";
@@ -16,7 +20,8 @@ const CATS = [
   ["doctor", "Doctor / Specialist"], ["nurse", "Nursing"], ["allied", "Allied Health"], ["administrative", "Hospital Administration"],
 ] as const;
 
-type SP = Promise<{ tab?: string; q?: string; category?: string; country?: string; acc?: string }>;
+type F = { q?: string; category?: string; country?: string; acc?: string; specialty?: string; type?: string; visa?: string; exp?: string; minsal?: string; qual?: string };
+type SP = Promise<F & { tab?: string }>;
 
 export default async function JobsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -35,19 +40,27 @@ export default async function JobsPage({ searchParams }: { searchParams: SP }) {
   );
 }
 
-async function Browse({ userId, sp }: { userId: string; sp: { q?: string; category?: string; country?: string; acc?: string } }) {
+async function Browse({ userId, sp }: { userId: string; sp: F }) {
   const params: unknown[] = [userId];
-  const where: string[] = ["(j.moderation='ok' OR j.posted_by=$1)"];
+  const where: string[] = ["(j.moderation='ok' OR j.posted_by=$1)", "(j.status='open' OR j.posted_by=$1)"];
   if (sp.q) { params.push(`%${sp.q}%`); const p = `$${params.length}`; where.push(`(j.title ILIKE ${p} OR j.subject ILIKE ${p} OR j.org_name ILIKE ${p} OR j.description ILIKE ${p} OR j.city ILIKE ${p})`); }
   if (sp.category) { params.push(sp.category); where.push(`j.category = $${params.length}`); }
   if (sp.country) { params.push(`%${sp.country}%`); where.push(`j.country ILIKE $${params.length}`); }
   if (sp.acc === "1") where.push(`j.accommodation`);
+  if (sp.visa === "1") where.push(`j.visa_sponsorship`);
+  if (sp.specialty) { params.push(sp.specialty); where.push(`j.specialty = $${params.length}`); }
+  if (sp.type) { params.push(sp.type); where.push(`j.employment_type = $${params.length}`); }
+  if (sp.qual) { params.push(`%${sp.qual}%`); where.push(`(j.qualification ILIKE $${params.length} OR j.description ILIKE $${params.length})`); }
+  if (sp.exp !== undefined && sp.exp !== "" && Number.isFinite(Number(sp.exp))) { params.push(Number(sp.exp)); where.push(`j.experience_min <= $${params.length}`); }
+  if (Number(sp.minsal) > 0) { params.push(Number(sp.minsal)); where.push(`COALESCE(j.salary_max, j.salary_min) >= $${params.length}`); }
   const jobs = await query<{
     id: number; title: string; category: string; subject: string | null; org_name: string; country: string; city: string | null;
     specialty: string | null; salary: string | null; accommodation: boolean; experience_min: number; description: string; created_at: string; applied: boolean; mine: boolean;
+    qualification: string | null; employment_type: string | null; visa_sponsorship: boolean; licensing: string | null; featured: boolean; urgent: boolean; status: string;
   }>(
-    `SELECT j.*, EXISTS (SELECT 1 FROM job_applications a WHERE a.job_id=j.id AND a.user_id=$1) AS applied, (j.posted_by=$1) AS mine
-     FROM jobs j ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY j.created_at DESC LIMIT 100`,
+    `SELECT j.*, EXISTS (SELECT 1 FROM job_applications a WHERE a.job_id=j.id AND a.user_id=$1) AS applied, (j.posted_by=$1) AS mine,
+            COALESCE(j.featured_until > now(), false) AS featured, COALESCE(j.urgent_until > now(), false) AS urgent
+     FROM jobs j ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY featured DESC, urgent DESC, j.created_at DESC LIMIT 100`,
     params,
   );
 
@@ -67,16 +80,27 @@ async function Browse({ userId, sp }: { userId: string; sp: { q?: string; catego
           <option value="">All categories</option>{CATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
         <input name="country" defaultValue={sp.country} placeholder="Country" className="input w-40" />
+        <select name="specialty" defaultValue={sp.specialty ?? ""} className="input w-auto"><option value="">Any specialty</option>{SPECIALTIES.map((x) => <option key={x}>{x}</option>)}</select>
+        <select name="type" defaultValue={sp.type ?? ""} className="input w-auto"><option value="">Any type</option>{["Full-time", "Part-time", "Contract", "Locum", "Internship", "Fellowship"].map((x) => <option key={x}>{x}</option>)}</select>
+        <input name="qual" defaultValue={sp.qual} placeholder="Qualification" className="input w-36" />
+        <input name="exp" type="number" min={0} defaultValue={sp.exp} placeholder="My experience (yrs)" className="input w-40" />
+        <input name="minsal" type="number" min={0} defaultValue={sp.minsal} placeholder="Min monthly salary" className="input w-44" />
         <label className="flex items-center gap-2 pb-2.5 text-sm"><input type="checkbox" name="acc" value="1" defaultChecked={sp.acc === "1"} className="h-4 w-4 accent-ink-900" /> With housing</label>
+        <label className="flex items-center gap-2 pb-2.5 text-sm"><input type="checkbox" name="visa" value="1" defaultChecked={sp.visa === "1"} className="h-4 w-4 accent-ink-900" /> Visa sponsorship</label>
       </FilterBar>
 
       <p className="mb-3 text-sm text-ink-900/55">{jobs.length} vacanc{jobs.length === 1 ? "y" : "ies"}</p>
-      {jobs.length === 0 ? <Empty title={sp.q || sp.category || sp.country || sp.acc ? "No vacancies match" : "No vacancies posted yet"} hint="Hospitals and clinics can post a vacancy with “Post a job” above." /> : (
+      {jobs.length === 0 ? <Empty title={sp.q || sp.category || sp.country || sp.acc || sp.specialty || sp.type || sp.visa ? "No vacancies match" : "No vacancies posted yet"} hint="Hospitals and clinics can post a vacancy with “Post a job” above." /> : (
         <div className="space-y-4">
           {jobs.map((j) => (
-            <article key={j.id} id={`job-${j.id}`} className="card p-5">
+            <article key={j.id} id={`job-${j.id}`} className={`card p-5 ${j.featured ? "ring-2 ring-gold-400" : ""}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
+                  <p className="mb-1 flex gap-1.5">
+                    {j.featured && <span className="chip bg-gold-300/60 text-gold-600"><Star size={11} /> Featured</span>}
+                    {j.urgent && <span className="chip bg-rose-50 text-rose-700"><Flame size={11} /> Urgent hiring</span>}
+                    {j.status !== "open" && <span className="chip">Closed</span>}
+                  </p>
                   <h3 className="text-lg font-bold">{j.title}</h3>
                   <p className="text-sm text-ink-900/65">{j.org_name}</p>
                 </div>
@@ -87,12 +111,16 @@ async function Browse({ userId, sp }: { userId: string; sp: { q?: string; catego
                 <span className="chip capitalize">{j.category.replace("-", " ")}</span>
                 {j.specialty && <span className="chip">{j.specialty}</span>}
                 {j.experience_min > 0 && <span className="chip">{j.experience_min}+ yrs</span>}
+                {j.employment_type && <span className="chip">{j.employment_type}</span>}
+                {j.qualification && <span className="chip">{j.qualification}</span>}
                 {j.accommodation && <span className="chip bg-gold-300/50"><Home size={12} /> Housing</span>}
+                {j.visa_sponsorship && <span className="chip bg-sky-50 text-sky-800"><Plane size={12} /> Visa sponsorship</span>}
+                {j.licensing && <span className="chip">Licence: {j.licensing}</span>}
                 <span className="chip">Posted {fmtDate(j.created_at)}</span>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-ink-900/70">{j.description}</p>
-              <div className="mt-4">
-                {j.mine ? <span className="chip">Your posting</span> : j.applied ? (
+              <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
+                <div>{j.mine ? <span className="chip">Your posting</span> : j.applied ? (
                   <span className="chip bg-emerald-50 text-emerald-700">✓ Applied</span>
                 ) : (
                   <details className="group">
@@ -103,7 +131,8 @@ async function Browse({ userId, sp }: { userId: string; sp: { q?: string; catego
                       <SubmitButton>Submit application</SubmitButton>
                     </form>
                   </details>
-                )}
+                )}</div>
+                {!j.mine && <ReportMenu type="job" id={j.id} back="/dashboard/jobs" />}
               </div>
             </article>
           ))}
@@ -147,6 +176,8 @@ async function Posted({ userId }: { userId: string }) {
      FROM job_applications a JOIN jobs j ON j.id=a.job_id JOIN "user" u ON u.id=a.user_id
      WHERE j.posted_by=$1 ORDER BY a.created_at`, [userId]);
   const candidates = await Promise.all(jobs.map((j) => candidatesForJob(j, 6)));
+  const st = await getSettings();
+  const promo = await query<{ id: number; featured_until: string | null; urgent_until: string | null; status: string }>(`SELECT id, featured_until, urgent_until, status FROM jobs WHERE posted_by=$1`, [userId]);
   return (
     <div className="space-y-4">
       {jobs.map((job, i) => {
@@ -162,6 +193,20 @@ async function Posted({ userId }: { userId: string }) {
               </div>
               {job.moderation !== "ok" && <span className="chip bg-amber-50 text-amber-800">Under review{job.mod_reason ? `: ${job.mod_reason}` : ""}</span>}
             </div>
+            {(() => {
+              const pr = promo.find((x) => x.id === job.id);
+              const feat = pr?.featured_until && new Date(pr.featured_until) > new Date();
+              const urg = pr?.urgent_until && new Date(pr.urgent_until) > new Date();
+              return (
+                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-paper px-4 py-3 text-sm">
+                  {feat ? <span className="chip bg-gold-300/60 text-gold-600"><Star size={11} /> Featured till {fmtDate(pr!.featured_until)}</span>
+                    : <PayButton purpose="featured_job" refId={job.id} extras label={`★ Feature it · ${st.paid.featured_job ? rupees(st.prices.featured_job) : "free"} / ${st.featured_days} days`} className="btn-gold btn-sm" done="/dashboard/jobs?tab=posted" />}
+                  {urg ? <span className="chip bg-rose-50 text-rose-700"><Flame size={11} /> Urgent till {fmtDate(pr!.urgent_until)}</span>
+                    : <PayButton purpose="urgent_job" refId={job.id} extras label={`Mark urgent · ${st.paid.urgent_job ? rupees(st.prices.urgent_job) : "free"} / ${st.urgent_days} days`} className="btn-ghost btn-sm" done="/dashboard/jobs?tab=posted" />}
+                  <form action={toggleJobStatus} className="ml-auto"><input type="hidden" name="id" value={job.id} /><SubmitButton className="btn-ghost btn-sm">{pr?.status === "closed" ? "Reopen" : "Close job"}</SubmitButton></form>
+                </div>
+              );
+            })()}
             {list.length === 0 ? <p className="mt-3 text-sm text-ink-900/55">No applicants yet.</p> : (
               <ul className="mt-3 divide-y divide-ink-900/5">
                 {list.map((a) => (

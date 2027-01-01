@@ -1,15 +1,19 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, MoreHorizontal, Plus, Send, Share2, ThumbsUp, Trash2, X } from "lucide-react";
+import { FileText, Link2, MessageSquare, MoreHorizontal, Plus, Repeat2, Send, ThumbsUp, Trash2, X } from "lucide-react";
 import { toggleFollow } from "@/app/dashboard/actions";
+import { ReportMenu } from "@/components/network/ReportMenu";
+import { VerifiedBadge } from "@/components/network/VerifiedBadge";
 
-export type Media = { type: "image" | "video" | "youtube"; url: string; w?: number; h?: number };
+export type Media = { type: "image" | "video" | "youtube" | "document"; url: string; w?: number; h?: number; name?: string; size?: number };
+export type Shared = { id: number; user_id: string; name: string; image: string | null; designation: string | null; organization: string | null; kind: string; title: string | null; content: string; media: Media[]; created_at: string } | null;
 export type Post = {
   id: number; user_id: string; kind: "post" | "article"; title: string | null; content: string; tag: string | null;
   media: Media[]; moderation: string; mod_reason?: string | null; created_at: string;
   name: string; image: string | null; designation: string | null; organization: string | null; role: string | null;
   likes: number; liked: boolean; comments: number; following: boolean;
+  verified?: boolean; shared?: Shared; shares?: number;
 };
 type Comment = { id: number; body: string; created_at: string; user_id: string; name: string; image: string | null; designation: string | null; organization: string | null; moderation: string };
 
@@ -63,7 +67,27 @@ function MoreText({ text, lines }: { text: string; lines: number }) {
   );
 }
 
-function MediaGrid({ media, onOpen }: { media: Media[]; onOpen: (i: number) => void }) {
+/** PDF / Office attachments as download rows. */
+export function DocList({ media }: { media: Media[] }) {
+  const docs = media.filter((m) => m.type === "document");
+  if (!docs.length) return null;
+  return (
+    <div className="space-y-2 px-4 pb-3">
+      {docs.map((d) => (
+        <a key={d.url} href={d.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-xl bg-paper px-4 py-3 ring-1 ring-ink-900/10 hover:ring-ink-900/25">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-rose-600 text-white"><FileText size={18} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">{d.name ?? "Document"}</span>
+            <span className="text-xs text-ink-900/55">{(d.name?.split(".").pop() ?? "file").toUpperCase()}{d.size ? ` · ${Math.max(1, Math.round(d.size / 1024))} KB` : ""} · Open</span>
+          </span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function MediaGrid({ media: all, onOpen }: { media: Media[]; onOpen: (i: number) => void }) {
+  const media = all.filter((m) => m.type !== "document");
   const m0 = media[0];
   if (!m0) return null;
   if (m0.type === "youtube") {
@@ -209,6 +233,15 @@ export function PostCard({ post: initial, me, onDeleted }: { post: Post; me: { i
     const url = `${location.origin}/dashboard/posts/${post.id}`;
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { prompt("Copy this link", url); }
   }
+  async function repost() {
+    const thoughts = prompt("Repost to your network. Add your thoughts (optional):", "");
+    if (thoughts === null) return;
+    const r = await fetch("/api/posts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "post", content: thoughts, shareOf: post.id }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return alert(d.error ?? "Couldn't repost. Please try again.");
+    setPost((p) => ({ ...p, shares: (p.shares ?? 0) + 1 }));
+    alert(d.underReview ? "Reposted. It's being reviewed before others can see it." : "Reposted to your network.");
+  }
 
   const headline = [post.designation, post.organization].filter(Boolean).join(" · ");
   return (
@@ -216,7 +249,7 @@ export function PostCard({ post: initial, me, onDeleted }: { post: Post; me: { i
       <header className="flex items-start gap-3 px-4 pt-4">
         <Link href={`/dashboard/people/${post.user_id}`}><FeedAvatar name={post.name} image={post.image} size={48} /></Link>
         <div className="min-w-0 flex-1">
-          <Link href={`/dashboard/people/${post.user_id}`} className="block truncate font-semibold leading-tight hover:underline">{post.name}</Link>
+          <Link href={`/dashboard/people/${post.user_id}`} className="flex items-center gap-1 truncate font-semibold leading-tight hover:underline">{post.name}{post.verified && <VerifiedBadge size={14} />}</Link>
           {headline && <p className="truncate text-xs text-ink-900/55">{headline}</p>}
           <p className="text-xs text-ink-900/45">
             <Link href={`/dashboard/posts/${post.id}`} className="hover:underline">{timeAgo(post.created_at)}</Link>
@@ -227,6 +260,7 @@ export function PostCard({ post: initial, me, onDeleted }: { post: Post; me: { i
         {!mine && !post.following && (
           <button onClick={follow} className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-sm font-semibold text-gold-600 hover:bg-gold-300/20"><Plus size={16} /> Follow</button>
         )}
+        {!mine && <ReportMenu type="post" id={post.id} back="/dashboard" label="" />}
         {mine && (
           <div className="relative shrink-0">
             <button onClick={() => setMenu((v) => !v)} aria-label="Post options" className="rounded-full p-1.5 text-ink-900/60 hover:bg-paper"><MoreHorizontal size={18} /></button>
@@ -246,22 +280,45 @@ export function PostCard({ post: initial, me, onDeleted }: { post: Post; me: { i
       </div>
 
       {post.media.length > 0 && <MediaGrid media={post.media} onOpen={setLightbox} />}
+      <DocList media={post.media} />
+      {post.shared && (
+        <Link href={`/dashboard/posts/${post.shared.id}`} className="mx-4 mb-3 block rounded-xl p-3 ring-1 ring-ink-900/10 hover:bg-paper">
+          <span className="flex items-center gap-2">
+            <FeedAvatar name={post.shared.name} image={post.shared.image} size={28} />
+            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{post.shared.name}</span>
+              <span className="block truncate text-xs text-ink-900/50">{[post.shared.designation, post.shared.organization].filter(Boolean).join(" · ")} · {timeAgo(new Date(post.shared.created_at).toISOString())}</span></span>
+          </span>
+          {post.shared.title && <span className="mt-2 block font-semibold">{post.shared.title}</span>}
+          {post.shared.content && <span className="mt-1 line-clamp-4 block whitespace-pre-line text-sm text-ink-900/80">{post.shared.content}</span>}
+          {post.shared.media?.some((m) => m.type === "image") && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={post.shared.media.find((m) => m.type === "image")!.url} alt="" className="mt-2 max-h-64 w-full rounded-lg object-cover" />
+          )}
+          {post.shared.media?.some((m) => m.type === "document") && <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-ink-700"><FileText size={12} /> Document attached</span>}
+        </Link>
+      )}
 
-      {(post.likes > 0 || post.comments > 0) && (
+      {(post.likes > 0 || post.comments > 0 || (post.shares ?? 0) > 0) && (
         <div className="flex items-center justify-between px-4 pt-2 text-xs text-ink-900/55">
           <span>{post.likes > 0 && <span className="inline-flex items-center gap-1"><span className="grid h-4 w-4 place-items-center rounded-full bg-gold-500 text-white"><ThumbsUp size={9} /></span>{post.likes}</span>}</span>
-          {post.comments > 0 && <button onClick={() => setShowComments(true)} className="hover:text-ink-900 hover:underline">{post.comments} comment{post.comments === 1 ? "" : "s"}</button>}
+          <span className="flex gap-3">
+            {post.comments > 0 && <button onClick={() => setShowComments(true)} className="hover:text-ink-900 hover:underline">{post.comments} comment{post.comments === 1 ? "" : "s"}</button>}
+            {(post.shares ?? 0) > 0 && <span>{post.shares} repost{post.shares === 1 ? "" : "s"}</span>}
+          </span>
         </div>
       )}
-      <div className="mx-3 mt-2 grid grid-cols-3 border-t border-ink-900/10 py-1">
+      <div className="mx-3 mt-2 grid grid-cols-4 border-t border-ink-900/10 py-1">
         <button onClick={like} className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold hover:bg-paper ${post.liked ? "text-gold-600" : "text-ink-900/65"}`}>
-          <ThumbsUp size={18} fill={post.liked ? "currentColor" : "none"} /> Like
+          <ThumbsUp size={18} fill={post.liked ? "currentColor" : "none"} /> <span className="hidden sm:inline">Like</span>
         </button>
         <button onClick={() => setShowComments((v) => !v)} className="flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold text-ink-900/65 hover:bg-paper">
-          <MessageSquare size={18} /> Comment
+          <MessageSquare size={18} /> <span className="hidden sm:inline">Comment</span>
+        </button>
+        <button onClick={repost} className="flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold text-ink-900/65 hover:bg-paper">
+          <Repeat2 size={18} /> <span className="hidden sm:inline">Repost</span>
         </button>
         <button onClick={share} className="flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold text-ink-900/65 hover:bg-paper">
-          <Share2 size={18} /> {copied ? "Link copied" : "Share"}
+          {copied ? <Link2 size={18} /> : <Send size={18} />} <span className="hidden sm:inline">{copied ? "Copied" : "Share"}</span>
         </button>
       </div>
       {showComments && <Comments post={post} me={me} onCount={(n) => setPost((p) => ({ ...p, comments: n }))} />}

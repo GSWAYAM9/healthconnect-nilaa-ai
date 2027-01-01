@@ -5,12 +5,16 @@ import { Empty, Field, FormPanel, PageHeader, Stat, Tabs, fmtDate, fmtDateTime }
 import { LocalDateTimeInput } from "@/components/LocalDateTimeInput";
 import { SubmitButton } from "@/components/SubmitButton";
 import { addEvent, addTraining, adminApprove, adminDelete } from "./actions";
+import { Members, Reports, Verification } from "./sections/people";
+import { Ads, Audit, Coupons, Notify, Payments, Plans, Pricing, Revenue } from "./sections/money";
 
 export const metadata = { title: "Admin – HealthConnect" };
 
 const TABS = [
-  { id: "overview", label: "Overview" }, { id: "enquiries", label: "Enrolments" }, { id: "training", label: "CME & Training" },
-  { id: "events", label: "Events" }, { id: "moderation", label: "Moderation" }, { id: "users", label: "Users" },
+  { id: "overview", label: "Overview" }, { id: "members", label: "Members" }, { id: "verification", label: "Verification" }, { id: "reports", label: "Reports" },
+  { id: "moderation", label: "Moderation" }, { id: "ads", label: "Ads" }, { id: "payments", label: "Payments" }, { id: "revenue", label: "Revenue" },
+  { id: "plans", label: "Plans" }, { id: "pricing", label: "Pricing & settings" }, { id: "coupons", label: "Coupons" }, { id: "training", label: "CME" },
+  { id: "events", label: "Events" }, { id: "enquiries", label: "Enrolments & demos" }, { id: "notify", label: "Notify" }, { id: "audit", label: "Audit log" },
 ];
 
 function DeleteButton({ kind, id }: { kind: string; id: number }) {
@@ -36,22 +40,32 @@ function Rows({ rows, kind, render }: { rows: { id: number }[]; kind: string; re
   );
 }
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; role?: string; status?: string }> }) {
   await requireAdmin();
-  const { tab: t } = await searchParams;
+  const { tab: t, q, role, status } = await searchParams;
   const tab = TABS.some((x) => x.id === t) ? t! : "overview";
 
   return (
     <>
       <PageHeader icon={ShieldCheck} accent="bg-ink-900" title="Admin"
-        subtitle="Publish real listings, follow up on enquiries and moderate what members post." />
+        subtitle="Members, verification, moderation, monetisation, payments and platform settings." />
       <Tabs base="/dashboard/admin" current={tab} tabs={TABS} />
       {tab === "overview" && <Overview />}
       {tab === "enquiries" && <Enquiries />}
       {tab === "training" && <Trainings />}
       {tab === "events" && <Events />}
       {tab === "moderation" && <Moderation />}
-      {tab === "users" && <Users />}
+      {tab === "members" && <Members q={q} role={role} />}
+      {tab === "verification" && <Verification />}
+      {tab === "reports" && <Reports />}
+      {tab === "ads" && <Ads />}
+      {tab === "payments" && <Payments q={q} status={status} />}
+      {tab === "revenue" && <Revenue />}
+      {tab === "plans" && <Plans />}
+      {tab === "pricing" && <Pricing />}
+      {tab === "coupons" && <Coupons />}
+      {tab === "notify" && <Notify />}
+      {tab === "audit" && <Audit />}
     </>
   );
 }
@@ -60,34 +74,62 @@ async function Overview() {
   const [c] = await query<Record<string, number>>(
     `SELECT (SELECT count(*) FROM "user")::int AS users,
             (SELECT count(*) FROM "user" WHERE "createdAt" > now() - interval '7 days')::int AS new_users,
-            (SELECT count(*) FROM jobs)::int AS jobs,
-            (SELECT count(*) FROM vendor_listings)::int AS vendors,
+            (SELECT count(*) FROM "user" WHERE verified)::int AS verified,
+            (SELECT count(*) FROM "user" WHERE suspended)::int AS suspended,
+            (SELECT count(DISTINCT "userId") FROM session WHERE "updatedAt" > now() - interval '7 days')::int AS active7,
+            (SELECT count(*) FROM posts WHERE created_at > now() - interval '7 days')::int AS posts7,
+            (SELECT count(*) FROM jobs WHERE status='open')::int AS jobs,
+            (SELECT count(*) FROM job_applications WHERE created_at > now() - interval '30 days')::int AS apps30,
             (SELECT count(*) FROM purchase_requirements WHERE status='open')::int AS open_reqs,
-            (SELECT count(*) FROM trainings)::int AS trainings,
-            (SELECT count(*) FROM events WHERE starts_at >= now())::int AS events`,
+            (SELECT count(*) FROM vendor_listings)::int AS vendors,
+            (SELECT count(*) FROM trainings)::int AS courses,
+            (SELECT count(*) FROM events WHERE starts_at >= now())::int AS events,
+            (SELECT count(*) FROM verification_requests WHERE status='pending')::int AS pending_verify,
+            (SELECT count(*) FROM reports WHERE status='open')::int AS open_reports,
+            (SELECT count(*) FROM ads WHERE status='pending_review')::int AS ads_review,
+            (SELECT count(*) FROM memberships WHERE ends_at > now() AND status IN ('active','trial','cancelled'))::int AS members_paid,
+            (SELECT COALESCE(sum(amount_paise - refunded_paise),0) FROM payments WHERE status IN ('paid','partially_refunded') AND paid_at > date_trunc('month', now()))::int AS revenue_month`,
   );
-  const roles = await query<{ role: string | null; n: number }>(`SELECT role, count(*)::int AS n FROM "user" GROUP BY role ORDER BY n DESC`);
+  const [roles, signups] = await Promise.all([
+    query<{ role: string | null; n: number }>(`SELECT COALESCE("memberType", role) AS role, count(*)::int AS n FROM "user" GROUP BY 1 ORDER BY n DESC`),
+    query<{ d: string; n: number }>(`SELECT to_char(d, 'DD Mon') AS d, (SELECT count(*) FROM "user" WHERE "createdAt"::date = d)::int AS n FROM generate_series(current_date - 29, current_date, interval '1 day') AS g(d) ORDER BY g.d`),
+  ]);
+  const max = Math.max(1, ...signups.map((x) => x.n));
   return (
     <div className="space-y-6">
+      {(c.pending_verify > 0 || c.open_reports > 0 || c.ads_review > 0) && (
+        <div className="flex flex-wrap gap-2 text-sm">
+          {c.pending_verify > 0 && <a href="/dashboard/admin?tab=verification" className="chip bg-amber-50 text-amber-800">{c.pending_verify} verification request{c.pending_verify === 1 ? "" : "s"}</a>}
+          {c.open_reports > 0 && <a href="/dashboard/admin?tab=reports" className="chip bg-rose-50 text-rose-700">{c.open_reports} open report{c.open_reports === 1 ? "" : "s"}</a>}
+          {c.ads_review > 0 && <a href="/dashboard/admin?tab=ads" className="chip bg-sky-50 text-sky-800">{c.ads_review} advert{c.ads_review === 1 ? "" : "s"} to review</a>}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Members" value={c.users} hint={`${c.new_users} joined this week`} />
-        <Stat label="Open requirements" value={c.open_reqs} hint="Hospital purchase needs" />
-        <Stat label="Job vacancies" value={c.jobs} />
-        <Stat label="Vendor listings" value={c.vendors} />
+        <Stat label="Members" value={c.users} hint={`${c.new_users} joined this week · ${c.active7} active`} />
+        <Stat label="Verified / suspended" value={`${c.verified} / ${c.suspended}`} />
+        <Stat label="Paying members" value={c.members_paid} />
+        <Stat label="Revenue this month" value={`₹${(c.revenue_month / 100).toLocaleString("en-IN")}`} />
       </div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Stat label="CME courses" value={c.trainings} />
-        <Stat label="Upcoming events" value={c.events} />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+        <Stat label="Posts (7 days)" value={c.posts7} /><Stat label="Open jobs" value={c.jobs} /><Stat label="Applications (30 days)" value={c.apps30} />
+        <Stat label="Open requirements" value={c.open_reqs} /><Stat label="Courses" value={c.courses} /><Stat label="Upcoming events" value={c.events} />
       </div>
       <div className="card p-5">
-        <p className="mb-2 text-sm font-semibold">Members by type</p>
-        <div className="flex flex-wrap gap-2">{roles.map((r) => <span key={r.role ?? "none"} className="chip capitalize">{r.role ?? "not set"} · {r.n}</span>)}</div>
+        <p className="mb-3 text-sm font-semibold">Sign-ups, last 30 days</p>
+        <div className="flex h-32 items-end gap-1">{signups.map((x) => <div key={x.d} title={`${x.d}: ${x.n}`} className="flex-1 rounded-t bg-gold-500/80" style={{ height: `${Math.max(2, (x.n / max) * 100)}%` }} />)}</div>
+        <div className="mt-1 flex justify-between text-[0.65rem] text-ink-900/45"><span>{signups[0]?.d}</span><span>{signups[signups.length - 1]?.d}</span></div>
+      </div>
+      <div className="card p-5">
+        <p className="mb-2 text-sm font-semibold">Members by category</p>
+        <div className="flex flex-wrap gap-2">{roles.map((r) => <span key={r.role ?? "none"} className="chip">{r.role ?? "not set"} · {r.n}</span>)}</div>
       </div>
     </div>
   );
 }
 
 async function Enquiries() {
+  const demos = await query<{ id: number; details: string | null; meta: Record<string, string>; created_at: string; name: string; email: string }>(
+    `SELECT e.id, e.details, e.meta, e.created_at, u.name, u.email FROM enquiries e JOIN "user" u ON u.id=e.user_id WHERE e.item_type='nilaa_demo' ORDER BY e.created_at DESC LIMIT 200`);
   const regs = await query<{ item_type: string; title: string | null; name: string; email: string; organization: string | null; created_at: string }>(
     `SELECT r.item_type, COALESCE(tr.title, ev.title) AS title, u.name, u.email, u.organization, r.created_at
      FROM enrollments r JOIN "user" u ON u.id=r.user_id
@@ -96,6 +138,15 @@ async function Enquiries() {
      ORDER BY r.created_at DESC LIMIT 200`,
   );
   return (
+    <div className="space-y-8">
+    <section>
+      <h2 className="mb-3 font-bold">Nilaa Healthcare AI demo requests</h2>
+      {demos.length === 0 ? <Empty title="No demo requests yet" /> : (
+        <div className="card divide-y divide-ink-900/5">
+          {demos.map((d) => <div key={d.id} className="p-4 text-sm"><p><b>{d.meta.org || d.name}</b> · {d.name} · <a className="underline" href={`mailto:${d.email}`}>{d.email}</a> · {d.meta.phone}{d.meta.size ? ` · ${d.meta.size}` : ""}{d.meta.when ? ` · prefers ${d.meta.when}` : ""}</p>{d.details && <p className="mt-1 text-ink-900/70">{d.details}</p>}<p className="text-xs text-ink-900/45">{fmtDateTime(d.created_at)}</p></div>)}
+        </div>
+      )}
+    </section>
     <section>
       <h2 className="mb-3 font-bold">CME enrolments & event RSVPs</h2>
       {regs.length === 0 ? <Empty title="None yet" /> : (
@@ -114,6 +165,7 @@ async function Enquiries() {
         </div>
       )}
     </section>
+    </div>
   );
 }
 
@@ -169,6 +221,8 @@ async function ReviewQueue() {
        UNION ALL SELECT 'requirement', r.id, r.title, r.mod_reason, u.email, r.created_at FROM purchase_requirements r LEFT JOIN "user" u ON u.id=r.user_id WHERE r.moderation <> 'ok'
        UNION ALL SELECT 'offer', o.id, o.title, o.mod_reason, u.email, o.created_at FROM vendor_offers o LEFT JOIN "user" u ON u.id=o.user_id WHERE o.moderation <> 'ok'
        UNION ALL SELECT 'free', f.id, f.title, f.mod_reason, u.email, f.created_at FROM free_items f LEFT JOIN "user" u ON u.id=f.user_id WHERE f.moderation <> 'ok'
+       UNION ALL SELECT 'course', t.id, t.title, t.mod_reason, u.email, t.created_at FROM trainings t LEFT JOIN "user" u ON u.id=t.user_id WHERE t.moderation <> 'ok'
+       UNION ALL SELECT 'service', v.id, v.title, v.mod_reason, u.email, v.created_at FROM services v LEFT JOIN "user" u ON u.id=v.user_id WHERE v.moderation <> 'ok'
      ) q ORDER BY created_at DESC LIMIT 200`);
   if (!items.length) return <Empty title="Nothing waiting for review" hint="Content the Moderation AI holds back appears here for you to approve or remove." />;
   return (
@@ -234,27 +288,6 @@ async function Moderation() {
       <section><h2 className="mb-3 font-bold">Job vacancies</h2><Rows rows={jobs} kind="job" render={(r: (typeof jobs)[number]) => (<><p className="font-semibold">{r.title}</p><p className="text-ink-900/60">{r.org_name} · {r.who ?? "—"}</p></>)} /></section>
       <section><h2 className="mb-3 font-bold">Vendor listings</h2><Rows rows={vendors} kind="vendor" render={(r: (typeof vendors)[number]) => (<><p className="font-semibold">{r.title}</p><p className="text-ink-900/60">{r.company} · {r.who ?? "—"}</p></>)} /></section>
       <section><h2 className="mb-3 font-bold">Network posts</h2><Rows rows={posts} kind="post" render={(r: (typeof posts)[number]) => (<><p className="line-clamp-2">{r.content}</p><p className="text-ink-900/60">{r.who}</p></>)} /></section>
-    </div>
-  );
-}
-
-async function Users() {
-  const rows = await query<{ id: string; name: string; email: string; role: string | null; organization: string | null; city: string | null; country: string | null; createdAt: string }>(
-    `SELECT id, name, email, role, organization, city, country, "createdAt" FROM "user" ORDER BY "createdAt" DESC LIMIT 500`);
-  if (!rows.length) return <Empty title="No members yet" />;
-  return (
-    <div className="card overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="bg-paper text-left text-xs uppercase tracking-wide text-ink-900/55">
-          <tr><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Organisation</th><th className="px-4 py-3">Location</th><th className="px-4 py-3">Joined</th></tr>
-        </thead>
-        <tbody className="divide-y divide-ink-900/5">
-          {rows.map((u) => (
-            <tr key={u.id}><td className="px-4 py-2.5 font-medium">{u.name}</td><td className="px-4 py-2.5">{u.email}</td><td className="px-4 py-2.5 capitalize">{u.role ?? "—"}</td>
-              <td className="px-4 py-2.5">{u.organization ?? "—"}</td><td className="px-4 py-2.5">{[u.city, u.country].filter(Boolean).join(", ") || "—"}</td><td className="px-4 py-2.5">{fmtDate(u.createdAt)}</td></tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

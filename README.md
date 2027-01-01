@@ -5,14 +5,27 @@ A Nilaa AI initiative: a LinkedIn-style network, healthcare job portal, medical 
 
 **Stack:** Next.js 15 (App Router) · TypeScript · Tailwind CSS v4 · Better Auth (Google + optional email/password) · PostgreSQL (Supabase) · Google Gemini with Google Search grounding · Vercel Blob for video uploads
 
+## Documentation
+
+Handover documents are in [`docs/`](docs): [deployment](docs/DEPLOYMENT.md), [admin guide](docs/ADMIN_GUIDE.md), [API](docs/API.md),
+[architecture & database](docs/ARCHITECTURE.md), [maintenance](docs/MAINTENANCE.md), [dependencies & licences](docs/DEPENDENCIES.md),
+[test report](docs/TESTING.md) and [agreement scope mapping](docs/SCOPE.md).
+
 ## Members
 
-| Role | What they get |
-|---|---|
-| Doctors & specialists | Feed, network, Jobs That Match You, worldwide live jobs, applications, CME, conferences; can also post jobs and purchase requirements (clinic owners) |
-| Nurses & allied health | Feed, network, Jobs That Match You, worldwide live jobs, applications, CME, conferences |
-| Hospitals & clinics | Organisation profile, post jobs and see matching candidates, purchase requirements with vendor quotations, marketplace |
-| Healthcare vendors | Company profile, products & services, offers, free items, hospital requirements and quotations, **worldwide hospital tenders (live)**, Reach Hospitals marketing, Vendor Assistant robot |
+20 member categories under six roles:
+
+| Role | Categories | Highlights |
+|---|---|---|
+| Doctor / Dentist | Doctors & surgeons, Dentists | Jobs that match, applications, CME, consulting services, can post jobs and purchase requirements |
+| Healthcare Professional | Nurses, Pharmacists, Physiotherapists, Allied, Technicians, Biomedical engineers, Hospital administrators | Jobs that match, CME, services |
+| Medical Student | Medical students | Internships and jobs, courses |
+| Hospital / Institution | Hospitals & clinics, Diagnostic centres, Medical colleges | Hiring, candidates, purchase requirements, courses, events, Nilaa Healthcare AI |
+| Healthcare Company | Equipment vendors, Pharmaceutical companies, Medical representatives | Catalogue, offers, demo requests, enquiries, quotations, worldwide tenders, ads |
+| Services & Training | Consultants, Recruitment agencies, Training centres, Event organisers | Courses, consulting services & bookings, events, job posting for clients, earnings |
+
+Plus: connection requests, verification ✓, report & block, global search, premium plans, Razorpay payments with GST invoices,
+commissions and settlements, sponsored posts & ads, coupons, referrals and a full Super Admin.
 
 ## Features
 

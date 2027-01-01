@@ -11,10 +11,10 @@ import { signIn, signUp } from "@/lib/auth-client";
 
 const STEPS = ["Account type", "Your details", "Profile"];
 
-export default function SignUpForm({ googleEnabled }: { googleEnabled: boolean }) {
+export default function SignUpForm({ googleEnabled, referral = "" }: { googleEnabled: boolean; referral?: string }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
-  const [account, setAccount] = useState({ name: "", email: "", password: "", confirm: "", phone: "", country: "India", city: "" });
+  const [account, setAccount] = useState({ name: "", email: "", password: "", confirm: "", phone: "", country: "India", city: "", referral });
   const [profile, setProfile] = useState<Profile>(emptyProfile());
   const [agree, setAgree] = useState(false);
   const [showPw, setShowPw] = useState(false);
@@ -57,6 +57,7 @@ export default function SignUpForm({ googleEnabled }: { googleEnabled: boolean }
       country: account.country,
       city: account.city.trim(),
       ...toUserFields(profile),
+      ...(account.referral.trim() ? { referredBy: account.referral.trim().toUpperCase() } : {}),
       onboarded: true,
       callbackURL: "/dashboard?verified=1",
     });
@@ -154,6 +155,10 @@ export default function SignUpForm({ googleEnabled }: { googleEnabled: boolean }
             <div>
               <label className="label">City *</label>
               <input className="input" autoComplete="address-level2" value={account.city} onChange={(e) => setA("city", e.target.value)} placeholder="e.g. New Delhi" />
+            </div>
+            <div>
+              <label className="label">Referral code (optional)</label>
+              <input className="input uppercase" value={account.referral} onChange={(e) => setA("referral", e.target.value)} placeholder="e.g. HC4K2P9Q" maxLength={20} />
             </div>
           </div>
         )}

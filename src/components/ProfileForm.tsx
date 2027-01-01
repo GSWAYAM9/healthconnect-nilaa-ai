@@ -9,7 +9,7 @@ import { authClient } from "@/lib/auth-client";
 
 type Initial = {
   name: string; phone?: string | null; country?: string | null; city?: string | null;
-  role?: string | null; designation?: string | null; organization?: string | null; specialty?: string | null;
+  role?: string | null; memberType?: string | null; designation?: string | null; organization?: string | null; specialty?: string | null;
   facilityType?: string | null; experienceYears?: number | null; bedCount?: number | null;
   vendorCategory?: string | null; website?: string | null; bio?: string | null; interests?: string | null;
 };
@@ -20,7 +20,7 @@ export function ProfileForm({ initial, mode }: { initial: Initial; mode: "onboar
     name: initial.name ?? "", phone: initial.phone ?? "", country: initial.country ?? "India", city: initial.city ?? "",
   });
   const [profile, setProfile] = useState<Profile>({
-    role: initial.role ?? "doctor",
+    role: initial.role ?? "doctor", memberType: initial.memberType ?? "",
     designation: initial.designation ?? "", organization: initial.organization ?? "", specialty: initial.specialty ?? "",
     facilityType: initial.facilityType ?? "", experienceYears: initial.experienceYears?.toString() ?? "",
     bedCount: initial.bedCount?.toString() ?? "", vendorCategory: initial.vendorCategory ?? "",
@@ -57,7 +57,7 @@ export function ProfileForm({ initial, mode }: { initial: Initial; mode: "onboar
         <label className="label">I am a</label>
         <div className="flex flex-wrap gap-2">
           {ROLES.map((r) => (
-            <button type="button" key={r.value} onClick={() => setProfile({ ...profile, role: r.value, designation: "" })}
+            <button type="button" key={r.value} onClick={() => setProfile({ ...profile, role: r.value, designation: "", memberType: "" })}
               className={`rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition ${profile.role === r.value ? "bg-ink-900 text-white ring-ink-900" : "bg-white ring-ink-900/15"}`}>
               {r.label}
             </button>

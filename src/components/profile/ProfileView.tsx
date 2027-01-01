@@ -4,6 +4,11 @@ import { query, queryOne } from "@/lib/db";
 import { Avatar } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { toggleFollow } from "@/app/dashboard/actions";
+import { toggleBlock } from "@/app/dashboard/network-actions";
+import { relation } from "@/lib/network";
+import { ConnectButton } from "@/components/network/ConnectButton";
+import { ReportMenu } from "@/components/network/ReportMenu";
+import { VerifiedBadge } from "@/components/network/VerifiedBadge";
 import { deleteEducation, deleteExperience, saveEducation, saveExperience } from "@/app/dashboard/profile/actions";
 import { PhotoUploader } from "./PhotoUploader";
 import { AboutEditor } from "./AboutEditor";
@@ -11,12 +16,12 @@ import { AboutEditor } from "./AboutEditor";
 type Member = {
   id: string; name: string; email: string; image: string | null; role: string | null; designation: string | null; organization: string | null;
   city: string | null; country: string | null; specialty: string | null; facilityType: string | null; experienceYears: number | null;
-  bedCount: number | null; vendorCategory: string | null; website: string | null; bio: string | null; phone: string | null;
+  bedCount: number | null; vendorCategory: string | null; website: string | null; bio: string | null; phone: string | null; memberType: string | null; verified: boolean;
 };
 type Exp = { id: number; school: string; role: string; location: string | null; start_year: number | null; end_year: number | null; current: boolean; description: string | null };
 type Edu = { id: number; institution: string; degree: string | null; field: string | null; start_year: number | null; end_year: number | null };
 
-const ROLE_LABEL: Record<string, string> = { doctor: "Doctor / specialist", hospital: "Hospital / clinic", professional: "Nurse / allied health", vendor: "Healthcare vendor" };
+const ROLE_LABEL: Record<string, string> = { doctor: "Doctor / specialist", hospital: "Hospital / institution", professional: "Healthcare professional", student: "Medical student", vendor: "Healthcare company", services: "Services & training" };
 const thisYear = new Date().getFullYear();
 
 function span(start: number | null, end: number | null, current: boolean) {
@@ -30,9 +35,9 @@ export async function ProfileView({ userId, viewerId, preview = false }: { userI
   const own = userId === viewerId && !preview;
   const self = userId === viewerId;
   const [m, stats, exp, edu] = await Promise.all([
-    queryOne<Member>(`SELECT id, name, email, image, role, designation, organization, city, country, specialty, "facilityType", "experienceYears", "bedCount", "vendorCategory", website, bio, phone FROM "user" WHERE id=$1`, [userId]),
+    queryOne<Member>(`SELECT id, name, email, image, role, designation, organization, city, country, specialty, "facilityType", "experienceYears", "bedCount", "vendorCategory", website, bio, phone, "memberType", verified FROM "user" WHERE id=$1`, [userId]),
     queryOne<{ connections: number; followers: number; following: number; contacts: number; i_follow: boolean }>(
-      `SELECT (SELECT count(*) FROM follows a JOIN follows b ON b.follower_id=a.following_id AND b.following_id=a.follower_id WHERE a.follower_id=$1)::int AS connections,
+      `SELECT (SELECT count(*) FROM connections WHERE status='accepted' AND (requester_id=$1 OR addressee_id=$1))::int AS connections,
               (SELECT count(*) FROM follows WHERE following_id=$1)::int AS followers,
               (SELECT count(*) FROM follows WHERE follower_id=$1)::int AS following,
               (SELECT count(DISTINCT CASE WHEN sender_id=$1 THEN receiver_id ELSE sender_id END) FROM messages WHERE sender_id=$1 OR receiver_id=$1)::int AS contacts,
@@ -41,7 +46,8 @@ export async function ProfileView({ userId, viewerId, preview = false }: { userI
     query<Edu>(`SELECT * FROM profile_education WHERE user_id=$1 ORDER BY COALESCE(end_year, 9999) DESC, start_year DESC NULLS LAST, id DESC`, [userId]),
   ]);
   if (!m) return null;
-  const isOrg = m.role === "vendor" || m.role === "hospital";
+  const rel = self ? null : await relation(viewerId, userId);
+  const isOrg = m.role === "vendor" || m.role === "hospital" || m.role === "services";
   const headline = [m.designation, m.organization].filter(Boolean).join(m.role === "vendor" ? " · " : " at ");
   const prevEmployers = exp.filter((e) => !e.current).length;
   const statItems: [string, string | number][] = [
@@ -66,17 +72,23 @@ export async function ProfileView({ userId, viewerId, preview = false }: { userI
               <span className="rounded-full ring-4 ring-white"><Avatar name={m.name} image={m.image} size={128} /></span>
             )}
             {!self && (
-              <div className="flex gap-2 pb-1">
-                <form action={toggleFollow}><input type="hidden" name="userId" value={m.id} /><SubmitButton className={stats?.i_follow ? "btn-ghost" : "btn-primary"}>{stats?.i_follow ? "Following" : "Connect"}</SubmitButton></form>
-                <Link href={`/dashboard/network?tab=messages&with=${m.id}`} className="btn-ghost"><MessageSquare size={15} /> Message</Link>
+              <div className="flex flex-wrap items-center gap-2 pb-1">
+                {rel && <ConnectButton userId={m.id} rel={rel} size="md" showMessage />}
+                {rel && !rel.blockedByMe && !rel.blockedMe && (
+                  <form action={toggleFollow}><input type="hidden" name="userId" value={m.id} /><SubmitButton className="btn-ghost">{stats?.i_follow ? "Following" : "Follow"}</SubmitButton></form>
+                )}
+                {rel && !rel.connected && !rel.blockedByMe && !rel.blockedMe && <Link href={`/dashboard/network?tab=messages&with=${m.id}`} className="btn-ghost"><MessageSquare size={15} /> Message</Link>}
+                {rel?.blockedByMe && <p className="text-sm text-ink-900/60">You blocked this member.</p>}
+                <form action={toggleBlock}><input type="hidden" name="userId" value={m.id} /><SubmitButton className="btn-ghost btn-sm">{rel?.blockedByMe ? "Unblock" : "Block"}</SubmitButton></form>
+                <ReportMenu type="user" id={m.id} back={`/dashboard/people/${m.id}`} allowBlock />
               </div>
             )}
           </div>
-          <h1 className="h-display mt-4 text-3xl font-semibold">{m.name}</h1>
+          <h1 className="h-display mt-4 flex items-center gap-2 text-3xl font-semibold">{m.name} {m.verified && <VerifiedBadge size={22} />}</h1>
           {headline && <p className="mt-1 text-[1.05rem] text-ink-900/80">{headline}</p>}
           <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-900/55">
             {(m.city || m.country) && <span className="inline-flex items-center gap-1"><MapPin size={14} /> {[m.city, m.country].filter(Boolean).join(", ")}</span>}
-            {m.role && <span className="chip">{ROLE_LABEL[m.role] ?? m.role}</span>}
+            {(m.memberType || m.role) && <span className="chip">{m.memberType ?? ROLE_LABEL[m.role ?? ""] ?? m.role}</span>}
             {m.specialty && m.role !== "vendor" && <span className="chip">{m.specialty}</span>}
             {m.vendorCategory && <span className="chip">{m.vendorCategory}</span>}
             {m.bedCount ? <span>{m.bedCount.toLocaleString("en-IN")} beds</span> : null}
@@ -94,7 +106,7 @@ export async function ProfileView({ userId, viewerId, preview = false }: { userI
           </dl>
           {own && (
             <p className="mt-3 text-xs text-ink-900/45">
-              Connections are members you follow who follow you back · Contacts are members you&apos;ve exchanged messages with ·{" "}
+              Connections are members who accepted your request (or whose request you accepted) · Contacts are members you&apos;ve exchanged messages with ·{" "}
               <Link href={`/dashboard/people/${m.id}`} className="font-semibold text-ink-700 hover:underline">See how others see your profile</Link>
             </p>
           )}

@@ -9,7 +9,7 @@ import { query } from "./db";
 export type Member = {
   id: string; name?: string | null; role?: string | null; designation?: string | null; organization?: string | null;
   specialty?: string | null; country?: string | null; city?: string | null; experienceYears?: number | null;
-  bio?: string | null; interests?: string | null; vendorCategory?: string | null; facilityType?: string | null;
+  bio?: string | null; interests?: string | null; vendorCategory?: string | null; facilityType?: string | null; memberType?: string | null;
 };
 export type Scored<T> = T & { score: number; reasons: string[] };
 
@@ -36,6 +36,7 @@ const ALLIED = /pharmac|technician|technologist|radiograph|physio|dietit|therap|
 /** The job categories a member looks for. */
 export function jobCategoriesFor(m: Member): string[] {
   if (m.role === "doctor") return ["doctor"];
+  if (m.role === "student") return /nurs/i.test(`${m.memberType ?? ""} ${m.designation ?? ""}`) ? ["nurse"] : /pharm|physio|allied/i.test(m.designation ?? "") ? ["allied"] : ["doctor", "nurse", "allied"];
   if (m.role === "professional") return ALLIED.test(m.designation ?? "") ? ["allied"] : /coder|administ/i.test(m.designation ?? "") ? ["administrative"] : ["nurse", "allied"];
   return [];
 }
@@ -75,17 +76,19 @@ export function scoreJobForMember(job: JobRow, m: Member): Scored<JobRow> {
 
 export async function jobsMatchingMember(m: Member, limit = 20) {
   const jobs = await query<JobRow>(
-    `SELECT j.* FROM jobs j WHERE j.moderation='ok' AND (j.posted_by IS NULL OR j.posted_by <> $1)
+    `SELECT j.* FROM jobs j WHERE j.moderation='ok' AND j.status='open' AND (j.posted_by IS NULL OR j.posted_by <> $1)
        AND NOT EXISTS (SELECT 1 FROM job_applications a WHERE a.job_id=j.id AND a.user_id=$1)
      ORDER BY j.created_at DESC LIMIT 400`,
     [m.id],
   );
-  return jobs.map((j) => scoreJobForMember(j, m)).filter((j) => j.score >= 30).sort((a, b) => b.score - a.score).slice(0, limit);
+  // Featured jobs get a small boost so paid promotion shows, without overriding fit.
+  return jobs.map((j) => { const r = scoreJobForMember(j, m); const f = (j as { featured_until?: string | null }).featured_until; return f && new Date(f) > new Date() && r.score > 0 ? { ...r, score: Math.min(100, r.score + 5) } : r; })
+    .filter((j) => j.score >= 30).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
 /** Members who would be a good fit for a job (for the hospital that posted it). */
 export async function candidatesForJob(job: JobRow, limit = 10) {
-  const roles = job.category === "doctor" ? ["doctor"] : ["professional"];
+  const roles = job.category === "doctor" ? ["doctor", "student"] : ["professional", "student"];
   const members = await query<Member>(
     `SELECT id, name, role, designation, organization, specialty, country, city, "experienceYears", bio, interests
      FROM "user" WHERE role = ANY($1::text[]) AND id <> COALESCE($2,'') LIMIT 2000`,
@@ -103,10 +106,13 @@ export async function candidatesForJob(job: JobRow, limit = 10) {
 export async function suggestConnections(m: Member, limit = 12) {
   const rows = await query<Member & { mutual: number; image: string | null }>(
     `SELECT u.id, u.name, u.image, u.role, u.designation, u.organization, u.specialty, u.country, u.city, u."experienceYears", u.interests, u."vendorCategory",
-            (SELECT count(*) FROM follows f1 JOIN follows f2 ON f2.follower_id=f1.following_id
-              WHERE f1.follower_id=$1 AND f2.following_id=u.id)::int AS mutual
+            (SELECT count(*) FROM connections a JOIN connections b ON b.status='accepted' AND a.status='accepted'
+               AND (CASE WHEN a.requester_id=$1 THEN a.addressee_id ELSE a.requester_id END) = (CASE WHEN b.requester_id=u.id THEN b.addressee_id ELSE b.requester_id END)
+              WHERE (a.requester_id=$1 OR a.addressee_id=$1) AND (b.requester_id=u.id OR b.addressee_id=u.id))::int AS mutual
      FROM "user" u
-     WHERE u.id <> $1 AND u.onboarded AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.following_id=u.id)
+     WHERE u.id <> $1 AND u.onboarded AND NOT u.suspended
+       AND NOT EXISTS (SELECT 1 FROM connections c WHERE (c.requester_id=$1 AND c.addressee_id=u.id) OR (c.requester_id=u.id AND c.addressee_id=$1 AND c.status IN ('accepted','pending')))
+       AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=$1 UNION SELECT blocker_id FROM blocks WHERE blocked_id=$1)
      ORDER BY u."createdAt" DESC LIMIT 1500`,
     [m.id],
   );
@@ -138,7 +144,7 @@ export async function suggestConnections(m: Member, limit = 12) {
 }
 
 // ───────────── CME AI ─────────────
-const AUDIENCE: Record<string, string> = { doctor: "Doctors", professional: "Nurses", hospital: "Administrators" };
+const AUDIENCE: Record<string, string> = { doctor: "Doctors", professional: "Nurses", hospital: "Administrators", student: "Students" };
 export async function cmeFor(m: Member) {
   const audience = m.role === "professional" && ALLIED.test(m.designation ?? "") ? "Allied health" : AUDIENCE[m.role ?? ""] ?? null;
   const mySpecialties = specialtiesIn(m.specialty, m.designation, m.bio, m.interests);

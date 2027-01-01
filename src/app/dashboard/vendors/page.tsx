@@ -6,6 +6,10 @@ import { VENDOR_CATEGORIES } from "@/lib/modules";
 import { Empty, Field, FilterBar, FormPanel, PageHeader, Tabs, fmtDate } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { addListing, claimFreeItem, createEnquiry, deleteListing } from "../actions";
+import { PayButton } from "@/components/pay/PayButton";
+import { ReportMenu } from "@/components/network/ReportMenu";
+import { Reviews } from "@/components/reviews/Reviews";
+import { getSettings, rupees } from "@/lib/settings";
 
 export const metadata = { title: "Vendor Marketplace – HealthConnect" };
 type SP = Promise<{ tab?: string; q?: string; category?: string }>;
@@ -43,9 +47,11 @@ async function Browse({ userId, sp }: { userId: string; sp: { q?: string; catego
   const where: string[] = ["(v.moderation='ok' OR v.user_id=$1)"];
   if (sp.q) { params.push(`%${sp.q}%`); const p = `$${params.length}`; where.push(`(v.company ILIKE ${p} OR v.title ILIKE ${p} OR v.description ILIKE ${p})`); }
   if (sp.category) { params.push(sp.category); where.push(`v.category = $${params.length}`); }
-  const rows = await query<{ id: number; company: string; category: string; title: string; description: string; price_range: string | null; country: string | null; rating: string | null; requested: boolean; mine: boolean }>(
-    `SELECT v.*, EXISTS (SELECT 1 FROM enquiries e WHERE e.item_type='quote' AND e.item_id=v.id AND e.user_id=$1) AS requested, (v.user_id=$1) AS mine
-     FROM vendor_listings v ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY v.rating DESC NULLS LAST, v.created_at DESC LIMIT 100`, params);
+  where.push(`(v.user_id IS NULL OR v.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=$1 UNION SELECT blocker_id FROM blocks WHERE blocked_id=$1 UNION SELECT id FROM "user" WHERE suspended))`);
+  const rows = await query<{ id: number; user_id: string | null; company: string; category: string; title: string; description: string; price_range: string | null; country: string | null; rating: string | null; requested: boolean; mine: boolean; premium: boolean }>(
+    `SELECT v.*, EXISTS (SELECT 1 FROM enquiries e WHERE e.item_id=v.id AND e.user_id=$1 AND e.item_type IN ('quote','demo','enquiry')) AS requested, (v.user_id=$1) AS mine,
+            EXISTS (SELECT 1 FROM memberships m JOIN plans p ON p.id=m.plan_id WHERE m.user_id=v.user_id AND m.ends_at > now() AND m.status IN ('active','trial','cancelled') AND p.features ? 'featured_profile') AS premium
+     FROM vendor_listings v ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY premium DESC, v.rating DESC NULLS LAST, v.created_at DESC LIMIT 100`, params);
   return (
     <>
       <FilterBar>
@@ -59,8 +65,8 @@ async function Browse({ userId, sp }: { userId: string; sp: { q?: string; catego
           {rows.map((v) => (
             <article key={v.id} className="card flex flex-col p-5">
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="chip">{v.category}</span>
+                <div className="min-w-0">
+                  <span className="chip">{v.category}</span>{v.premium && <span className="chip ml-1 bg-gold-300/60 text-gold-600">★ Premium vendor</span>}
                   <h3 className="mt-2 font-bold leading-snug">{v.title}</h3>
                   <p className="text-sm text-ink-900/60">{v.company}{v.country ? ` · ${v.country}` : ""}</p>
                 </div>
@@ -69,19 +75,24 @@ async function Browse({ userId, sp }: { userId: string; sp: { q?: string; catego
               <p className="mt-3 text-sm text-ink-900/70">{v.description}</p>
               {v.price_range && <p className="mt-3 text-sm font-semibold text-emerald-700">{v.price_range}</p>}
               <div className="mt-auto pt-4">
-                {v.mine ? <span className="chip">Your listing</span> : v.requested ? <span className="chip bg-emerald-50 text-emerald-700">✓ Quotation requested</span> : (
-                  <details>
-                    <summary className="btn-primary btn-sm w-fit cursor-pointer list-none">Request quotation</summary>
-                    <form action={createEnquiry} className="mt-3 grid gap-2 sm:grid-cols-2">
-                      <input type="hidden" name="item_type" value="quote" />
-                      <input type="hidden" name="item_id" value={v.id} />
-                      <input name="quantity" placeholder="Quantity / units" className="input" />
-                      <input name="budget" placeholder="Budget (optional)" className="input" />
-                      <textarea name="details" required placeholder="Describe your requirement…" className="input min-h-20 sm:col-span-2" />
-                      <div className="sm:col-span-2"><SubmitButton>Send request</SubmitButton></div>
-                    </form>
-                  </details>
+                {v.mine ? <span className="chip">Your listing</span> : (
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <details>
+                      <summary className="btn-primary btn-sm w-fit cursor-pointer list-none">{v.requested ? "✓ Contacted · send another" : "Request quote / demo"}</summary>
+                      <form action={createEnquiry} className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <input type="hidden" name="item_id" value={v.id} />
+                        <select name="item_type" className="input sm:col-span-2"><option value="quote">Request a quotation</option><option value="demo">Request a product demonstration</option><option value="enquiry">Business enquiry / proposal</option></select>
+                        <input name="quantity" placeholder="Quantity / units" className="input" />
+                        <input name="budget" placeholder="Budget (optional)" className="input" />
+                        <input name="preferred_date" placeholder="Preferred demo date (optional)" className="input sm:col-span-2" />
+                        <textarea name="details" required placeholder="Describe your requirement…" className="input min-h-20 sm:col-span-2" />
+                        <div className="sm:col-span-2"><SubmitButton>Send</SubmitButton></div>
+                      </form>
+                    </details>
+                    <ReportMenu type="listing" id={v.id} back="/dashboard/vendors" />
+                  </div>
                 )}
+                {v.user_id && !v.mine && <Reviews type="vendor" id={v.user_id} me={userId} canReview={v.requested} back="/dashboard/vendors" />}
               </div>
             </article>
           ))}
@@ -94,7 +105,7 @@ async function Browse({ userId, sp }: { userId: string; sp: { q?: string; catego
 async function Quotes({ userId }: { userId: string }) {
   const rows = await query<{ id: number; details: string | null; meta: Record<string, string>; status: string; created_at: string; title: string; company: string }>(
     `SELECT e.id, e.details, e.meta, e.status, e.created_at, v.title, v.company FROM enquiries e
-     JOIN vendor_listings v ON v.id=e.item_id WHERE e.item_type='quote' AND e.user_id=$1 ORDER BY e.created_at DESC`, [userId]);
+     JOIN vendor_listings v ON v.id=e.item_id WHERE e.item_type IN ('quote','demo','enquiry') AND e.user_id=$1 ORDER BY e.created_at DESC`, [userId]);
   if (!rows.length) return <Empty title="No quotation requests yet" hint="Browse vendors and request a quotation in one click." />;
   return (
     <div className="card divide-y divide-ink-900/5">
@@ -113,10 +124,11 @@ async function Quotes({ userId }: { userId: string }) {
 }
 
 async function Mine({ userId, org, country }: { userId: string; org: string; country: string }) {
-  const leads = await query<{ id: number; details: string | null; meta: Record<string, string>; created_at: string; title: string; name: string; email: string; organization: string | null; city: string | null }>(
-    `SELECT e.id, e.details, e.meta, e.created_at, v.title, u.name, u.email, u.organization, u.city FROM enquiries e
+  const leads = await query<{ id: number; item_type: string; unlocked: boolean; details: string | null; meta: Record<string, string>; created_at: string; title: string; name: string; email: string; phone: string | null; organization: string | null; city: string | null; buyer_id: string }>(
+    `SELECT e.id, e.item_type, e.unlocked, e.details, e.meta, e.created_at, v.title, u.name, u.email, u.phone, u.organization, u.city, u.id AS buyer_id FROM enquiries e
      JOIN vendor_listings v ON v.id=e.item_id JOIN "user" u ON u.id=e.user_id
-     WHERE e.item_type='quote' AND v.user_id=$1 ORDER BY e.created_at DESC`, [userId]);
+     WHERE e.item_type IN ('quote','demo','enquiry') AND v.user_id=$1 ORDER BY e.created_at DESC`, [userId]);
+  const st = await getSettings();
   const listings = await query<{ id: number; title: string; category: string; moderation: string }>(`SELECT id, title, category, moderation FROM vendor_listings WHERE user_id=$1 ORDER BY created_at DESC`, [userId]);
   return (
     <>
@@ -140,15 +152,24 @@ async function Mine({ userId, org, country }: { userId: string; org: string; cou
           ))}
         </div>
       )}
-      <h2 className="mb-3 font-bold">Quotation requests received ({leads.length})</h2>
+      <h2 className="mb-3 font-bold">Enquiries, demo & quotation requests ({leads.length})</h2>
       {leads.length === 0 ? <Empty title="No leads yet" hint="Hospitals that request a quotation on your listings will appear here." /> : (
         <div className="card divide-y divide-ink-900/5">
           {leads.map((l) => (
             <div key={l.id} className="p-4">
-              <p className="font-semibold">{l.name} <span className="font-normal text-ink-900/55">· {l.organization ?? ""} {l.city ? `(${l.city})` : ""} · {l.email}</span></p>
+              <p className="mb-1"><span className="chip">{{ quote: "Quotation", demo: "Demo request", enquiry: "Business enquiry" }[l.item_type] ?? l.item_type}</span></p>
+              {l.unlocked ? (
+                <p className="font-semibold">{l.name} <span className="font-normal text-ink-900/55">· {l.organization ?? ""} {l.city ? `(${l.city})` : ""} · {l.email}{l.phone ? ` · ${l.phone}` : ""}</span>
+                  <Link href={`/dashboard/network?tab=messages&with=${l.buyer_id}`} className="ml-2 text-sm font-semibold text-ink-700 hover:underline">Message</Link></p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="font-semibold">{l.organization ?? "A buyer"} <span className="font-normal text-ink-900/55">{l.city ? `(${l.city})` : ""} · contact details locked</span></p>
+                  <PayButton purpose="enquiry" refId={l.id} label={`Unlock contact · ${rupees(st.prices.enquiry_unlock)}`} className="btn-gold btn-sm" done="/dashboard/vendors?tab=mine" />
+                </div>
+              )}
               <p className="text-xs text-ink-900/50">For: {l.title} · {fmtDate(l.created_at)}</p>
               <p className="mt-1 text-sm text-ink-900/70">{l.details}</p>
-              <p className="text-xs text-ink-900/50">{[l.meta.quantity && `Qty: ${l.meta.quantity}`, l.meta.budget && `Budget: ${l.meta.budget}`].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-ink-900/50">{[l.meta.quantity && `Qty: ${l.meta.quantity}`, l.meta.budget && `Budget: ${l.meta.budget}`, l.meta.preferred_date && `Demo: ${l.meta.preferred_date}`].filter(Boolean).join(" · ")}</p>
             </div>
           ))}
         </div>

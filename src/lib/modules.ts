@@ -32,11 +32,50 @@ export const MODULES: ModuleDef[] = [
 ];
 
 export const ROLES = [
-  { value: "doctor", label: "Doctor / Specialist", hint: "Doctors, consultants, surgeons, dentists and medical leaders" },
-  { value: "hospital", label: "Hospital / Clinic", hint: "Register your hospital, clinic, lab or healthcare group" },
-  { value: "professional", label: "Nurse / Allied Health", hint: "Nurses, pharmacists, technicians, therapists and support staff" },
-  { value: "vendor", label: "Healthcare Vendor", hint: "Medical equipment, pharma, lab and hospital IT suppliers" },
+  { value: "doctor", label: "Doctor / Dentist", hint: "Doctors, surgeons, specialists and dentists" },
+  { value: "professional", label: "Healthcare Professional", hint: "Nurses, pharmacists, physios, allied health, technicians, biomedical engineers, administrators" },
+  { value: "student", label: "Medical Student", hint: "Medical, dental, nursing, pharmacy and allied health students" },
+  { value: "hospital", label: "Hospital / Institution", hint: "Hospitals, clinics, diagnostic centres and medical colleges" },
+  { value: "vendor", label: "Healthcare Company", hint: "Equipment vendors, pharmaceutical companies and medical representatives" },
+  { value: "services", label: "Services & Training", hint: "Consultants, recruitment agencies, training centres and event organisers" },
 ] as const;
+
+/** The 20 member categories, each mapped to the base role that decides its dashboard and permissions. */
+export const MEMBER_TYPES = [
+  { value: "Doctors & surgeons", role: "doctor" },
+  { value: "Dentists", role: "doctor" },
+  { value: "Nurses", role: "professional" },
+  { value: "Pharmacists", role: "professional" },
+  { value: "Physiotherapists", role: "professional" },
+  { value: "Allied healthcare professionals", role: "professional" },
+  { value: "Medical technicians", role: "professional" },
+  { value: "Biomedical engineers", role: "professional" },
+  { value: "Hospital administrators", role: "professional" },
+  { value: "Medical students", role: "student" },
+  { value: "Hospitals & clinics", role: "hospital" },
+  { value: "Diagnostic centres", role: "hospital" },
+  { value: "Medical colleges", role: "hospital" },
+  { value: "Medical equipment vendors", role: "vendor" },
+  { value: "Pharmaceutical companies", role: "vendor" },
+  { value: "Medical representatives", role: "vendor" },
+  { value: "Healthcare consultants", role: "services" },
+  { value: "Recruitment agencies", role: "services" },
+  { value: "Training centres", role: "services" },
+  { value: "Conference & event organisers", role: "services" },
+] as const;
+export const roleOfType = (t: string | null | undefined) => MEMBER_TYPES.find((m) => m.value === t)?.role ?? null;
+export const typesOfRole = (r: string) => MEMBER_TYPES.filter((m) => m.role === r).map((m) => m.value);
+export const ROLE_LABEL: Record<string, string> = Object.fromEntries(ROLES.map((r) => [r.value, r.label]));
+
+/** Roles that can post jobs (employers and recruiters). */
+export const EMPLOYER_ROLES = ["doctor", "hospital", "services"];
+/** Roles that can publish courses and consulting services. */
+export const PROVIDER_ROLES_TRAINING = ["doctor", "hospital", "services", "professional"];
+export const SERVICE_CATEGORIES = [
+  "Clinical consultation (professional)", "Hospital setup & planning", "Accreditation (NABH / JCI)", "Quality & patient safety",
+  "Healthcare IT", "Medical coding & billing", "Recruitment & staffing", "Licensing exam coaching (e.g. NEET PG, USMLE, PLAB, DHA)",
+  "Career counselling", "Regulatory & compliance", "Medical writing", "Other",
+];
 
 /** Roles that represent care providers (hire staff, post purchase requirements). */
 export const PROVIDER_ROLES = ["doctor", "hospital"];

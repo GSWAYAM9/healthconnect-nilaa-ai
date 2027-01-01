@@ -11,5 +11,6 @@ export async function getSession() {
 export async function requireUser() {
   const session = await getSession();
   if (!session) redirect("/sign-in");
+  if ((session.user as { suspended?: boolean }).suspended) redirect("/suspended");
   return session.user;
 }

@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:delete-users": "tsx scripts/delete-all-users.ts"
+    "db:delete-users": "tsx scripts/delete-all-users.ts",
+    "db:backup": "tsx scripts/backup.ts",
+    "db:restore": "tsx scripts/restore.ts"
   },
   "dependencies": {
     "@better-auth/infra": "^0.4.36",

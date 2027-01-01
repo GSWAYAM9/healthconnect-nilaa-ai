@@ -33,7 +33,7 @@ export default async function RequirementsPage({ searchParams }: { searchParams:
       </>
     );
   }
-  if (u.role === "professional") {
+  if (!["doctor", "hospital"].includes(u.role ?? "")) {
     return <Empty title="Purchase requirements are posted by hospitals, clinics and doctors" hint="Ask your purchase or biomedical team to post equipment and supply needs here so matching vendors can quote." />;
   }
   return (

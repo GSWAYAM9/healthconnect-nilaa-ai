@@ -1,11 +1,15 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { MessageSquare, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { query, queryOne } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { Avatar, Empty, FilterBar, PageHeader, Tabs, fmtDateTime } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
-import { sendMessage, toggleFollow } from "../actions";
+import { sendMessage } from "../actions";
+import { canMessage, hiddenIdsSql, relation } from "@/lib/network";
+import { ConnectButton } from "@/components/network/ConnectButton";
+import { ReportMenu } from "@/components/network/ReportMenu";
+import { VerifiedBadge } from "@/components/network/VerifiedBadge";
 import { ROLES } from "@/lib/modules";
 
 export const metadata = { title: "Healthcare Network – HealthConnect" };
@@ -30,20 +34,21 @@ export default async function NetworkPage({ searchParams }: { searchParams: SP }
 
 async function People({ userId, sp }: { userId: string; sp: { q?: string; role?: string; country?: string } }) {
   const params: unknown[] = [userId];
-  const where = [`u.id <> $1`];
+  const where = [`u.id <> $1`, `u.id NOT IN ${hiddenIdsSql("$1")}`, `NOT u.suspended`];
   if (sp.q) { params.push(`%${sp.q}%`); where.push(`(u.name ILIKE $${params.length} OR u.organization ILIKE $${params.length} OR u.designation ILIKE $${params.length} OR u.bio ILIKE $${params.length} OR u.city ILIKE $${params.length})`); }
   if (sp.role) { params.push(sp.role); where.push(`u.role = $${params.length}`); }
   if (sp.country) { params.push(`%${sp.country}%`); where.push(`u.country ILIKE $${params.length}`); }
   const people = await query<{
     id: string; name: string; image: string | null; role: string | null; designation: string | null; organization: string | null;
-    city: string | null; country: string | null; specialty: string | null; experienceYears: number | null; bio: string | null; following: boolean; followers: number;
+    city: string | null; country: string | null; specialty: string | null; experienceYears: number | null; bio: string | null; following: boolean; followers: number; verified: boolean; memberType: string | null;
   }>(
-    `SELECT u.id, u.name, u.image, u.role, u.designation, u.organization, u.city, u.country, u.specialty, u."experienceYears", u.bio,
+    `SELECT u.id, u.name, u.image, u.role, u.designation, u.organization, u.city, u.country, u.specialty, u."experienceYears", u.bio, u.verified, u."memberType",
             EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.following_id=u.id) AS following,
             (SELECT count(*) FROM follows f WHERE f.following_id=u.id)::int AS followers
      FROM "user" u WHERE ${where.join(" AND ")} ORDER BY u."createdAt" DESC LIMIT 60`,
     params,
   );
+  const rels = await Promise.all(people.map((p) => relation(userId, p.id)));
   return (
     <>
       <FilterBar>
@@ -57,28 +62,24 @@ async function People({ userId, sp }: { userId: string; sp: { q?: string; role?:
       </FilterBar>
       {people.length === 0 ? <Empty title="No members found" hint="Try a broader search." /> : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {people.map((p) => (
+          {people.map((p, i) => (
             <div key={p.id} className="card flex flex-col p-5">
               <div className="flex items-center gap-3">
                 <Link href={`/dashboard/people/${p.id}`}><Avatar name={p.name} image={p.image} size={48} /></Link>
                 <div className="min-w-0">
-                  <Link href={`/dashboard/people/${p.id}`} className="block truncate font-semibold hover:underline">{p.name}</Link>
+                  <Link href={`/dashboard/people/${p.id}`} className="flex items-center gap-1 truncate font-semibold hover:underline">{p.name} {p.verified && <VerifiedBadge size={14} />}</Link>
                   <p className="truncate text-xs text-ink-900/55">{p.designation}{p.organization ? ` · ${p.organization}` : ""}</p>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {p.role && <span className="chip capitalize">{p.role}</span>}
+                {(p.memberType || p.role) && <span className="chip">{p.memberType ?? p.role}</span>}
                 {p.specialty && <span className="chip">{p.specialty}</span>}
                 {(p.city || p.country) && <span className="chip">{[p.city, p.country].filter(Boolean).join(", ")}</span>}
                 {p.experienceYears ? <span className="chip">{p.experienceYears} yrs</span> : null}
               </div>
               {p.bio && <p className="mt-3 line-clamp-3 text-sm text-ink-900/65">{p.bio}</p>}
               <div className="mt-auto flex items-center gap-2 pt-4">
-                <form action={toggleFollow}>
-                  <input type="hidden" name="userId" value={p.id} />
-                  <SubmitButton className={p.following ? "btn-ghost btn-sm" : "btn-primary btn-sm"}>{p.following ? "Following" : "Follow"}</SubmitButton>
-                </form>
-                <Link href={`/dashboard/network?tab=messages&with=${p.id}`} className="btn-ghost btn-sm"><MessageSquare size={13} /> Message</Link>
+                <ConnectButton userId={p.id} rel={rels[i]} showMessage />
                 <span className="ml-auto text-xs text-ink-900/45">{p.followers} followers</span>
               </div>
             </div>
@@ -97,7 +98,7 @@ async function Messages({ userId, withId }: { userId: string; withId?: string })
        FROM messages WHERE sender_id=$1 OR receiver_id=$1)
      SELECT DISTINCT ON (m.other) m.other, u.name, u.image, m.body AS last, m.created_at AS at,
             (SELECT count(*) FROM m m2 WHERE m2.other=m.other AND m2.unread)::int AS unread
-     FROM m JOIN "user" u ON u.id=m.other ORDER BY m.other, m.created_at DESC`,
+     FROM m JOIN "user" u ON u.id=m.other WHERE m.other NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=$1) ORDER BY m.other, m.created_at DESC`,
     [userId],
   );
   convos.sort((a, b) => +new Date(b.at) - +new Date(a.at));
@@ -108,6 +109,8 @@ async function Messages({ userId, withId }: { userId: string; withId?: string })
     `SELECT id, sender_id, body, created_at FROM messages
      WHERE (sender_id=$1 AND receiver_id=$2) OR (sender_id=$2 AND receiver_id=$1) ORDER BY created_at LIMIT 300`, [userId, other.id]) : [];
   if (other) await query(`UPDATE messages SET read=true WHERE receiver_id=$1 AND sender_id=$2 AND NOT read`, [userId, other.id]);
+  const allowed = other ? await canMessage(userId, other.id) : { ok: false };
+  const rel = other ? await relation(userId, other.id) : null;
 
   return (
     <div className="card grid min-h-[32rem] overflow-hidden md:grid-cols-[18rem_1fr]">
@@ -133,10 +136,11 @@ async function Messages({ userId, withId }: { userId: string; withId?: string })
           <>
             <header className="flex items-center gap-3 border-b border-ink-900/5 px-5 py-3">
               <Avatar name={other.name} image={other.image} size={36} />
-              <div>
-                <p className="text-sm font-semibold">{other.name}</p>
+              <div className="min-w-0 flex-1">
+                <Link href={`/dashboard/people/${other.id}`} className="text-sm font-semibold hover:underline">{other.name}</Link>
                 <p className="text-xs text-ink-900/55">{[other.designation, other.organization].filter(Boolean).join(" · ")}</p>
               </div>
+              <ReportMenu type="user" id={other.id} back={`/dashboard/network?tab=messages&with=${other.id}`} allowBlock />
             </header>
             <div className="flex-1 space-y-2 overflow-y-auto p-5">
               {thread.length === 0 && <p className="text-center text-sm text-ink-900/45">Say hello 👋</p>}
@@ -147,11 +151,18 @@ async function Messages({ userId, withId }: { userId: string; withId?: string })
                 </div>
               ))}
             </div>
-            <form action={sendMessage} className="flex gap-2 border-t border-ink-900/5 p-3">
-              <input type="hidden" name="to" value={other.id} />
-              <input name="body" required maxLength={4000} autoComplete="off" placeholder="Write a message…" className="input flex-1" />
-              <SubmitButton>Send</SubmitButton>
-            </form>
+            {allowed.ok ? (
+              <form action={sendMessage} className="flex gap-2 border-t border-ink-900/5 p-3">
+                <input type="hidden" name="to" value={other.id} />
+                <input name="body" required maxLength={4000} autoComplete="off" placeholder="Write a message…" className="input flex-1" />
+                <SubmitButton>Send</SubmitButton>
+              </form>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-900/5 bg-paper px-5 py-4 text-sm">
+                <p className="text-ink-900/70">{allowed.reason}</p>
+                {rel && <ConnectButton userId={other.id} rel={rel} />}
+              </div>
+            )}
           </>
         )}
       </section>

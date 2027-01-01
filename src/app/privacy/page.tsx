@@ -13,6 +13,8 @@ export default function PrivacyPage() {
       <h2>Information we collect</h2>
       <ul>
         <li><strong>Account details</strong> you give us when you register: name, email, phone, country, city, account type, designation, hospital, workplace or company, specialty, facility type, number of beds, experience, website, bio and interests.</li>
+        <li><strong>Verification details</strong>: the registration or licence number and document you submit to get verified. Documents are visible only to you and administrators.</li>
+        <li><strong>Payments</strong>: what you bought, amounts, GST details you provide, invoices and refund records.</li>
         <li><strong>Content you create</strong>: posts, messages, job vacancies and applications, vendor listings, quotation requests, purchase requirements, events, registrations and CME enrolments.</li>
         <li><strong>AI conversations</strong> with the Vendor Assistant and requests to the AI writing tools.</li>
         <li><strong>Technical data</strong> needed to keep you signed in and protect the service, such as session cookies, IP address, approximate location and device type.</li>
@@ -32,6 +34,8 @@ export default function PrivacyPage() {
         <li><strong>Vercel</strong> hosts the website.</li>
         <li><strong>Our AI service provider</strong> processes the requests you send to the platform&apos;s AI features, together with the platform data needed to answer them.</li>
         <li><strong>Better Auth</strong> provides sign-in, account security and account emails.</li>
+        <li><strong>Razorpay</strong> processes payments. We never see or store your card, UPI or bank details; we keep the payment reference, amount and invoice.</li>
+        <li>When switched on, <strong>Resend</strong> delivers notification emails and the <strong>WhatsApp Business Platform</strong> delivers WhatsApp updates to members who opt in.</li>
       </ul>
       <p>We do not sell your personal information and we do not show advertising.</p>
 

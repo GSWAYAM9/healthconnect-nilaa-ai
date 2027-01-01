@@ -1,13 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUp, FileText, ImageIcon, Loader2, PlaySquare, RefreshCw, X } from "lucide-react";
+import { ArrowUp, FileText, ImageIcon, Loader2, Paperclip, PlaySquare, RefreshCw, X } from "lucide-react";
 import { FeedAvatar, PostCard, type Media, type Post } from "./PostCard";
 import { NewsCard, type News } from "./NewsCard";
 
 type Me = { id: string; name: string; image: string | null; headline?: string | null };
 type Mode = "post" | "article";
-const TAGS = ["Leadership", "Academics", "Technology", "Wellbeing", "Admissions", "Events", "Question", "Hiring", "Products"];
+const TAGS = ["Clinical case", "Research", "Technology", "Wellbeing", "Careers", "Events", "Question", "Hiring", "Products", "Announcement"];
 const MAX_PHOTOS = 6;
 
 /** Resizes a photo in the browser (max 1600px, JPEG) so uploads stay small. */
@@ -32,6 +32,8 @@ function ComposerModal({ me, mode: initialMode, focus, onClose, onPosted }: { me
   const [tag, setTag] = useState("");
   const [media, setMedia] = useState<Media[]>([]);
   const [uploading, setUploading] = useState("");
+  const [docs, setDocs] = useState<Media[]>([]);
+  const docRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [videoEnabled, setVideoEnabled] = useState<boolean | null>(null);
@@ -88,16 +90,31 @@ function ComposerModal({ me, mode: initialMode, focus, onClose, onPosted }: { me
     setUploading("");
   }
 
+  async function addDoc(files: FileList | null) {
+    const f = files?.[0];
+    if (!f) return;
+    if (docs.length >= 3) return setErr("You can attach up to 3 documents.");
+    setErr(""); setUploading(`Uploading ${f.name}…`);
+    try {
+      const fd = new FormData(); fd.set("file", f); fd.set("purpose", "post");
+      const r = await fetch("/api/docs", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "Upload failed.");
+      setDocs((x) => [...x, d]);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Upload failed."); }
+    setUploading("");
+  }
+
   async function submit() {
     setBusy(true); setErr("");
-    const r = await fetch("/api/posts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: mode, title, content: text, tag, media }) });
+    const r = await fetch("/api/posts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: mode, title, content: text, tag, media: [...media, ...docs] }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setErr(d.error ?? "Couldn't post. Please try again."); return; }
     onPosted(d.underReview ? "Posted. It will appear to others after a quick review." : undefined);
   }
 
-  const canPost = !busy && !uploading && (mode === "article" ? title.trim().length > 0 && text.trim().length >= 20 : text.trim().length > 0 || media.length > 0);
+  const canPost = !busy && !uploading && (mode === "article" ? title.trim().length > 0 && text.trim().length >= 20 : text.trim().length > 0 || media.length > 0 || docs.length > 0);
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-ink-950/60 sm:items-start sm:p-6 sm:pt-[8vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
@@ -146,6 +163,16 @@ function ComposerModal({ me, mode: initialMode, focus, onClose, onPosted }: { me
               {videoEnabled === false ? "Video uploads aren't switched on yet. " : ""}Paste a video link in your post and the video will play right in the feed.
             </p>
           )}
+          {docs.length > 0 && (
+            <div className="space-y-1.5">
+              {docs.map((d, i) => (
+                <div key={d.url} className="flex items-center gap-2 rounded-xl bg-paper px-3 py-2 text-sm">
+                  <FileText size={16} className="text-rose-600" /><span className="min-w-0 flex-1 truncate">{d.name}</span>
+                  <button onClick={() => setDocs((x) => x.filter((_, j) => j !== i))} aria-label="Remove document" className="rounded-full p-1 hover:bg-white"><X size={13} /></button>
+                </div>
+              ))}
+            </div>
+          )}
           {uploading && <p className="flex items-center gap-2 text-sm text-ink-900/60"><Loader2 size={15} className="animate-spin" /> {uploading}</p>}
           {err && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
         </div>
@@ -153,6 +180,7 @@ function ComposerModal({ me, mode: initialMode, focus, onClose, onPosted }: { me
         <div className="flex flex-wrap items-center gap-2 border-t border-ink-900/10 px-4 py-3">
           <button onClick={() => photoRef.current?.click()} disabled={!!uploading} title="Add photos" className="rounded-full p-2.5 text-sky-700 hover:bg-paper disabled:opacity-40"><ImageIcon size={21} /></button>
           <button onClick={() => (videoEnabled ? videoRef.current?.click() : setShowYt(true))} disabled={!!uploading} title="Add a video" className="rounded-full p-2.5 text-emerald-700 hover:bg-paper disabled:opacity-40"><PlaySquare size={21} /></button>
+          <button onClick={() => docRef.current?.click()} disabled={!!uploading} title="Attach a document (PDF, Word, PowerPoint, Excel · up to 4 MB)" className="rounded-full p-2.5 text-rose-700 hover:bg-paper disabled:opacity-40"><Paperclip size={21} /></button>
           <select value={tag} onChange={(e) => setTag(e.target.value)} className="rounded-full border border-ink-900/15 bg-white px-3 py-1.5 text-xs text-ink-900/70" aria-label="Topic">
             <option value="">Add a topic</option>
             {TAGS.map((t) => <option key={t}>{t}</option>)}
@@ -160,6 +188,7 @@ function ComposerModal({ me, mode: initialMode, focus, onClose, onPosted }: { me
           <button onClick={submit} disabled={!canPost} className="btn-primary ml-auto disabled:opacity-40">{busy ? "Posting…" : "Post"}</button>
           <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} />
           <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={(e) => { addVideo(e.target.files); e.target.value = ""; }} />
+          <input ref={docRef} type="file" accept=".pdf,.docx,.pptx,.xlsx" hidden onChange={(e) => { addDoc(e.target.files); e.target.value = ""; }} />
         </div>
       </div>
     </div>
@@ -170,9 +199,26 @@ function ComposerModal({ me, mode: initialMode, focus, onClose, onPosted }: { me
 type Tab = "foryou" | "network" | "news";
 const NEWS_EVERY = 2; // one feed, like LinkedIn: a news story after every 2 posts
 
-export function Feed({ me, initial, initialNext, mode = "home", userId, initialNews = [], initialNewsNext = null }: {
+export type SponsoredAd = { id: number; title: string; body: string; link: string | null; advertiser: string; image: string | null };
+const AD_EVERY = 5; // a sponsored post after every 5 posts
+
+function SponsoredCard({ ad }: { ad: SponsoredAd }) {
+  return (
+    <article className="card overflow-hidden p-4">
+      <header className="flex items-center gap-3">
+        <FeedAvatar name={ad.advertiser} image={ad.image} size={40} />
+        <div><p className="font-semibold leading-tight">{ad.advertiser}</p><p className="text-xs text-ink-900/50">Sponsored</p></div>
+      </header>
+      <h3 className="mt-3 font-semibold">{ad.title}</h3>
+      <p className="mt-1 whitespace-pre-line text-sm text-ink-900/75">{ad.body}</p>
+      {ad.link && <a href={`/api/ads/click?id=${ad.id}`} target="_blank" rel="noopener noreferrer sponsored" className="btn-ghost btn-sm mt-3 w-fit">Learn more</a>}
+    </article>
+  );
+}
+
+export function Feed({ me, initial, initialNext, mode = "home", userId, initialNews = [], initialNewsNext = null, ads = [] }: {
   me: Me; initial: Post[]; initialNext: string | null; mode?: "home" | "user"; userId?: string;
-  initialNews?: News[]; initialNewsNext?: number | null;
+  initialNews?: News[]; initialNewsNext?: number | null; ads?: SponsoredAd[];
 }) {
   const router = useRouter();
   const sp = useSearchParams();
@@ -315,13 +361,14 @@ export function Feed({ me, initial, initialNext, mode = "home", userId, initialN
 
 
   // "For you": a news story after every few posts; once posts run out, the rest of the news follows.
-  const items: ({ kind: "post"; p: Post } | { kind: "news"; n: News })[] = [];
+  const items: ({ kind: "post"; p: Post } | { kind: "news"; n: News } | { kind: "ad"; a: SponsoredAd })[] = [];
   if (tab === "news") news.forEach((n) => items.push({ kind: "news", n }));
   else {
     let k = 0;
     posts.forEach((p, i) => {
       items.push({ kind: "post", p });
       if (mode === "home" && tab === "foryou" && (i + 1) % NEWS_EVERY === 0 && k < news.length) items.push({ kind: "news", n: news[k++] });
+      if (mode === "home" && ads.length && (i + 1) % AD_EVERY === 0) items.push({ kind: "ad", a: ads[((i + 1) / AD_EVERY - 1) % ads.length] });
     });
     if (mode === "home" && tab === "foryou" && !next) while (k < news.length) items.push({ kind: "news", n: news[k++] });
   }
@@ -380,8 +427,9 @@ export function Feed({ me, initial, initialNext, mode = "home", userId, initialN
         </>
       )}
 
-      {items.map((it) => it.kind === "post"
+      {items.map((it, idx) => it.kind === "post"
         ? <PostCard key={`p${it.p.id}`} post={it.p} me={me} onDeleted={(id) => setPosts((x) => x.filter((y) => y.id !== id))} />
+        : it.kind === "ad" ? <SponsoredCard key={`a${it.a.id}-${idx}`} ad={it.a} />
         : <NewsCard key={`n${it.n.id}`} n={it.n} />)}
 
       {loading && <div className="flex justify-center py-6 text-ink-900/45"><Loader2 className="animate-spin" /></div>}
