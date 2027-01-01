@@ -9,10 +9,15 @@ const passwordEnabled = process.env.DISABLE_PASSWORD_AUTH !== "true";
 
 export const auth = betterAuth({
   appName: "HealthConnect",
-  baseURL: process.env.BETTER_AUTH_URL,
+  baseURL: process.env.BETTER_AUTH_URL?.replace(/\/+$/, ""),
   // Accept sign-ins from the custom domain and the original Vercel address.
   trustedOrigins: [
-    ...new Set([process.env.BETTER_AUTH_URL, "https://healthconnect.nilaaai.com"].filter(Boolean) as string[]),
+    ...new Set([
+      process.env.BETTER_AUTH_URL?.replace(/\/+$/, ""),
+      "https://healthconnect.nilaaai.com",
+      // The project's own Vercel address, so sign-in also works there before the custom domain is connected.
+      process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`,
+    ].filter(Boolean) as string[]),
   ],
   secret: process.env.BETTER_AUTH_SECRET,
   database: pool,
