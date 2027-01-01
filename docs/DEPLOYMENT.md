@@ -11,10 +11,11 @@ Per clause 11, all of these should be under Go4Guru / Nilaa AI accounts (the Dev
 - Google Cloud project (OAuth client + Gemini API key with billing)
 - Optional: Resend, Meta WhatsApp Business
 
-## 2. Database (Supabase)
-1. Create a project (region: Mumbai `ap-south-1`).
-2. Project Settings → Database → copy the **Session pooler** connection string → `DATABASE_URL`.
-3. Tables are created automatically on first request, or run `npm run db:migrate` from a machine with `DATABASE_URL` set.
+## 2. Database (Neon or Supabase)
+- **Neon**: create a project (region: AWS Asia Pacific, Singapore or Mumbai) → Connect → copy the **pooled** connection string
+  (host contains `-pooler`, ends with `?sslmode=require`) → `DATABASE_URL`.
+- **Supabase**: Project Settings → Database → copy the **Session pooler** connection string → `DATABASE_URL`.
+- All tables (including sign-in tables) are created automatically on the first request. `npm run db:migrate` does the same from a machine.
 4. The schema closes Supabase's public Data API (RLS on, anon/authenticated revoked) — the app connects as the table owner.
 
 ## 3. Vercel
