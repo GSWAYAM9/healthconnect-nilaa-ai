@@ -60,7 +60,7 @@ export async function GET(req: Request) {
     const timedOut = (err as Error).name === "TimeoutError" || (err as Error).name === "AbortError" || /aborted|timeout/i.test(m);
     const msg = timedOut
       ? "This source took too long. The other sources' results are still shown."
-      : status === 429 && /quota|billing|RESOURCE_EXHAUSTED/i.test(m)
+      : status === 402 || /prepayment|credits are depleted/i.test(m) || (status === 429 && /quota|billing|RESOURCE_EXHAUSTED/i.test(m))
         ? "Worldwide search has reached its usage limit for now. Please try again later."
         : status === 429
           ? "Live search is busy right now. Please try again in a minute."

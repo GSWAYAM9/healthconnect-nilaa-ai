@@ -94,6 +94,7 @@ export async function POST(req: Request) {
     console.error("Vendor assistant error", status, msg.slice(0, 400));
     const friendly = /abort|timeout/i.test(msg) || (err as Error).name === "TimeoutError"
       ? "That took too long. Please try again, or ask something shorter."
+      : status === 402 || /prepayment|credits are depleted|quota|billing/i.test(msg) ? "The assistant has reached its usage limit for now. Please try again later."
       : status === 429 ? "The assistant is busy right now. Please try again in a minute." : "The assistant is temporarily unavailable. Please try again.";
     return NextResponse.json({ error: friendly }, { status: 502 });
   }
