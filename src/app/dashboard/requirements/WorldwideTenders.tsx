@@ -46,7 +46,7 @@ export function WorldwideTenders({ categories, countries, defaultCategory }: { c
     await Promise.all(
       Array.from({ length: LANES_PER_PAGE }, async (_, i) => {
         const qs = new URLSearchParams({ ...form, lane: String(first + i) });
-        let data: { tenders?: Tender[]; searchWidget?: string | null; cached?: boolean; error?: string } = {};
+        let data: { tenders?: Tender[]; searchWidget?: string | null; cached?: boolean; error?: string; reason?: string } = {};
         let ok = false;
         try {
           const res = await fetch(`/api/tenders/global?${qs}`);
@@ -70,7 +70,7 @@ export function WorldwideTenders({ categories, countries, defaultCategory }: { c
           cached: acc.cached && Boolean(data.cached),
           done: acc.done + 1,
           failed: acc.failed + (ok ? 0 : 1),
-          error: ok ? acc.error : data.error ?? acc.error,
+          error: ok ? acc.error : (data.error ? data.error + (data.reason ? ` — Details: ${data.reason}` : "") : acc.error),
         };
         setResult(acc);
       }),

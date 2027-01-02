@@ -65,6 +65,8 @@ export async function GET(req: Request) {
         : status === 429
           ? "Live search is busy right now. Please try again in a minute."
           : "Live tender search is temporarily unavailable. Please try again.";
-    return NextResponse.json({ error: msg }, { status: 502 });
+    // Admins also see the underlying reason (status and a short message; never keys), to diagnose live issues.
+    const reason = isAdminEmail(session.user.email) ? `${status ?? ""} ${m}`.trim().replace(/key=[^&\s]+/gi, "key=***").slice(0, 240) : undefined;
+    return NextResponse.json(reason ? { error: msg, reason } : { error: msg }, { status: 502 });
   }
 }

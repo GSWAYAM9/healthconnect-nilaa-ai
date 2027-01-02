@@ -37,7 +37,7 @@ export function WorldwideJobs({ countries, defaultCountry }: { countries: string
     await Promise.all(
       Array.from({ length: LANES_PER_PAGE }, async (_, i) => {
         const qs = new URLSearchParams({ ...form, lane: String(first + i) });
-        let data: { jobs?: Job[]; searchWidget?: string | null; cached?: boolean; error?: string } = {};
+        let data: { jobs?: Job[]; searchWidget?: string | null; cached?: boolean; error?: string; reason?: string } = {};
         let ok = false;
         try {
           const res = await fetch(`/api/jobs/global?${qs}`);
@@ -61,7 +61,7 @@ export function WorldwideJobs({ countries, defaultCountry }: { countries: string
           cached: acc.cached && Boolean(data.cached),
           done: acc.done + 1,
           failed: acc.failed + (ok ? 0 : 1),
-          error: ok ? acc.error : data.error ?? acc.error,
+          error: ok ? acc.error : (data.error ? data.error + (data.reason ? ` — Details: ${data.reason}` : "") : acc.error),
         };
         setResult(acc);
       }),

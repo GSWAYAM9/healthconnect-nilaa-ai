@@ -141,6 +141,12 @@ export function groundedSearcher(deadline: number, tag: string) {
         model = GEMINI_MODEL;
         return call(text, model, 95_000);
       }
+      // Overloaded / server errors or a rate limit on the stronger model: retry this lane on the fast model.
+      if ((st === 429 || (st ?? 0) >= 500 || /overloaded|unavailable|internal/i.test((e as Error).message ?? "")) && deadline - Date.now() > 15_000) {
+        console.warn(`[${tag}] search model failed (${st}), using the fast model for this lane:`, (e as Error).message?.slice(0, 200));
+        model = GEMINI_MODEL;
+        return call(text, model, 95_000);
+      }
       if (isTimeout(e) && deadline - Date.now() > 15_000) {
         console.warn(`[${tag}] search model timed out, using the fast model for this lane`);
         model = GEMINI_MODEL;
